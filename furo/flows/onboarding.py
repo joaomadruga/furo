@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 PAUSE = 1.5
-HELLO = ("hi, i'm furo. get the news early and dive deeper into what matters to you.",
-         "oi, eu sou o furo. te ajudo a ficar por dentro cedo e ir mais fundo no que te interessa.")
+HELLO = ("hi, i'm nino. get the news early and dive deeper into what matters to you.",
+         "oi, eu sou o nino. te ajudo a ficar por dentro cedo e ir mais fundo no que te interessa.")
 ASK = ("tell me a little about yourself and the news you like to follow. type, send a voice note or pick a topic.",
        "me conta um pouco de você e das notícias que gosta de acompanhar. pode escrever, mandar um áudio ou escolher um tema.")
 PICK = ("Pick a topic", "Escolher tema")
@@ -50,7 +50,7 @@ def _pack(media: Path) -> dict[str, str]:
     """Copies the pictures to the public folder. The hash in the name keeps WhatsApp from showing an old version."""
     media.mkdir(parents=True, exist_ok=True)
     names = {}
-    for f in sorted(f for f in art.FOLDER.rglob("*") if f.suffix in (".png", ".webp")):
+    for f in sorted(f for f in art.FOLDER.rglob("*") if f.suffix in (".jpg", ".webp")):
         key = f.stem if f.parent == art.FOLDER else f"{f.parent.name}-{f.stem}"  # stickers have no words: they serve every language
         name = f"onboarding-{key}-{hashlib.sha256(f.read_bytes()).hexdigest()[:12]}{f.suffix}"
         if not (media / name).is_file():

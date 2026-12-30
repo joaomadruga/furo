@@ -1,4 +1,4 @@
-# furo
+# nino
 
 A personal newspaper boy that lives on WhatsApp. It brings the day's news, checks what you forward, and comes back when a story has an answer. It speaks English by default and Brazilian Portuguese with one tap.
 
@@ -14,8 +14,8 @@ Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas)
 | **The page** | The whole story with its source, a “Manchete furada” about it, “Quero mais disso” / “Menos disso”, and “Qual é a falsa?” |
 | **Qual é a falsa?** (which one is fake?) | A carousel with three headlines, two true and one false. The false one is a debunked rumor or a company that does not exist |
 | **Manchete furada** (headline with a hole) | A real headline with a hole in it and three buttons |
-| **Forward it, furo checks it** | Text, a screenshot or audio becomes a sourced verdict: true, false, missing context or unconfirmed. Unconfirmed claims are checked again for about a week, and furo returns when it knows |
-| **Groups** | furo invites readers who share an interest to a WhatsApp group, opens the subject and then moderates: quiet by default, it checks disputed facts and closes with a summary |
+| **Forward it, nino checks it** | Text, a screenshot or audio becomes a sourced verdict: true, false, missing context or unconfirmed. Unconfirmed claims are checked again for about a week, and nino returns when it knows |
+| **Groups** | nino invites readers who share an interest to a WhatsApp group, opens the subject and then moderates: quiet by default, it checks disputed facts and closes with a summary |
 | **Conversation** | It answers questions about the news and remembers what you like |
 
 Games are occasional: the reader asks for one, or accepts the invitation that comes with every third edition.
@@ -30,16 +30,16 @@ WhatsApp ⇄ Kapso ⇄ server ─→ queue (SQLite)
      edition, fixed order:  Reporter → Writer → Checker → artwork → send
      fact-check:   triage → Reporter → Checker → artwork → send
      podcast:      Producer → speakers in turns ⇄ Checker → voices → send
-     conversation:          Furo (deepagents) → Archivist
+     conversation:          nino (deepagents) → Archivist
 ```
 
 | Agent | Role | File |
 |---|---|---|
-| Furo | Talks and calls the others | `furo/agents/furo.py` |
+| nino | Talks and calls the others | `furo/agents/furo.py` |
 | Host | Welcomes a new reader and learns what they want | `furo/agents/host.py` |
 | Reporter | Searches, reads and notes facts with literal quotes | `furo/agents/reporter.py` |
 | Checker | Sees only the claim and the source, and gives the verdict | `furo/agents/checker.py` |
-| Writer | Writes the news and the games, and designs the images in HTML/CSS | `furo/agents/writer.py` |
+| Writer | Writes the news and the games, looks at the photos, and draws for the stories without one | `furo/agents/writer.py` |
 | Podcaster | Plans the episode, then plays each host, moderator and specialist as a separate agent | `furo/agents/podcaster.py` |
 | Mediator | Moderates a group and decides when to stay silent | `furo/agents/mediator.py` |
 | Archivist | Decides what is worth remembering | `furo/agents/archivist.py` |
@@ -48,7 +48,7 @@ All prompts are in `furo/agents/prompts.py`.
 
 **Against making things up.** Code looks for each of the Reporter's quotes in the page and drops the ones it cannot find. The Checker rejects what the source does not support. An image can only show words that were already approved.
 
-**The images.** The Writer returns HTML and CSS. Code cleans it, opens it without network or JavaScript, measures size, contrast, cuts and overlaps, and sends the problems back to be fixed. After three attempts, a ready-made design is used.
+**The images.** Every picture uses one of the designs in `furo/render/ready_made.py`, opened without network or JavaScript and measured: size, contrast, cuts and overlaps. News covers and the answer of the headline game show the photo of the story's own page (in an issue of the news, the picture inside that story), and the Writer looks at it first. Without a photo, the Writer proposes three objects and draws them in SVG. Code cleans and measures each one, a second look says what a stranger would see in it, and the best is used. When none is good, Peek takes the place. Heavy news without a photo has only words. `STORY_PHOTOS=false` turns the photos off.
 
 **The podcast.** `furo/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `furo/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU, with a cast for each language. Every episode says that the voices are AI. A recording is reused when another reader asks for the same story.
 
@@ -129,7 +129,7 @@ Opening a link does not reopen WhatsApp's 24-hour window. That is why the editio
 
 ## Templates
 
-After 24 hours of silence, Meta only lets furo start a conversation with an approved template, which requires your own number. Without one, furo holds the edition and delivers it when you write.
+After 24 hours of silence, Meta only lets nino start a conversation with an approved template, which requires your own number. Without one, nino holds the edition and delivers it when you write.
 
 ```bash
 uv run furo create-templates                  # creates furo_followup, furo_news_url and furo_welcome
@@ -144,4 +144,4 @@ If the news template is unavailable, editions outside the messaging window wait 
 
 ## Look
 
-Ink words over five soft lights. The standard is in [`design.md`](design.md) and [`furo-brand-book.html`](furo-brand-book.html), with sample images in [`examples/`](examples). Fonts are under the SIL Open Font License, in `furo/render/assets/`.
+Ink words over five soft lights. The standard is in [`design.md`](design.md) and [`nino-brand-book.html`](nino-brand-book.html), with sample images in [`examples/`](examples). Fonts are under the SIL Open Font License, in `furo/render/assets/`.

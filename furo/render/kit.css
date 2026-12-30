@@ -1,4 +1,5 @@
-/* The furo kit, from furo-brand-book.html. Words, logo and Peek are Ink; the soft colors are light. */
+/* The nino kit, from nino-brand-book.html. Words, logo and Peek are Ink; the soft colors are light.
+   The renderer swaps the five lights for the real ones, with grain (light.py); these gradients only name them. */
 :root{
   --ink:#16141F; --air:#F8F9FC; --milk:#FFFFFF; --night:#1B1730;
   --sky:#A9D2FF; --butter:#FFE394; --apricot:#FFBE7D; --coral:#FF9277; --blush:#FFB9CB; --lilac:#CBBBFF; --mint:#BFECD6;
@@ -8,7 +9,7 @@
   --overcast:radial-gradient(90% 60% at 20% 10%,#DCE3EC,transparent),radial-gradient(80% 60% at 90% 90%,#F8F9FC,transparent),#EEF1F5;
   --extra:radial-gradient(50% 32% at 50% 32%,#FFC23A 25%,#FF5A36 55%,#4A2A5E 80%,transparent),#1B1730;
   --glow:radial-gradient(closest-side,#F8F9FC 25%,transparent);
-  --display:Gab,sans-serif; --headline:Lit,Georgia,serif; --text:Sch,sans-serif; --mono:GM,monospace;
+  --headline:Lit,Georgia,serif; --text:Sch,sans-serif; --display:var(--headline); --mono:GM,monospace;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{width:100%;height:100%;overflow:hidden}

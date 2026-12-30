@@ -143,9 +143,9 @@ async def _test_carousel(phone: str) -> int:
         cards, template = [], ready_made.fake_template()
         for letter, m in zip("ABC", ("Este é o primeiro cartão", "Este é o segundo cartão", "Este é o terceiro cartão")):
             pic = await n.render.render(_fill(template.html, {"letter": letter, "headline": m}, True), template.css, template.size, allowed=ready_made.labels(), required=[letter, m])
-            cards.append({"image": n.url(n.save_image(pic.png)), "text": "Um cartão com o botão da edição.", **read_button(c.site_url)})
+            cards.append({"image": n.url(n.save_image(pic.jpg)), "text": "Um cartão com o botão da edição.", **read_button(c.site_url)})
         try:
-            print(json.dumps(await n.whatsapp.carousel(phone, "Teste do carrossel do furo.", cards), indent=2))
+            print(json.dumps(await n.whatsapp.carousel(phone, "Teste do carrossel do nino.", cards), indent=2))
         except httpx.HTTPStatusError as e:
             print(f"refused ({e.response.status_code}): {e.response.text[:600]}")
             return 1
@@ -201,8 +201,8 @@ def _bodies(handle: str | None, site_url: str) -> list[dict]:
             {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr(*t)} for _, t in signup.INVITATION_BUTTONS]}]}]
     if site_url.startswith("https://"):
         out.append({"name": "furo_news_url", "category": "MARKETING", "components": [
-            {"type": "BODY", "text": tr("Your news today\n\n*{{1}}*\n{{2}}\n\nRead more on furo.",
-                                        "Sua notícia de hoje\n\n*{{1}}*\n{{2}}\n\nLeia mais no furo."),
+            {"type": "BODY", "text": tr("Your news today\n\n*{{1}}*\n{{2}}\n\nRead more on nino.",
+                                        "Sua notícia de hoje\n\n*{{1}}*\n{{2}}\n\nLeia mais no nino."),
              "example": {"body_text": [list(tr(
                  ("Museum opens free ticket reservations Monday", "Visitors can book up to two tickets each."),
                  ("Museu abre reservas gratuitas na segunda", "Cada visitante pode reservar até dois ingressos."),

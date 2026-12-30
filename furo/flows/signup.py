@@ -23,8 +23,8 @@ log = logging.getLogger(__name__)
 # sent: look at WhatsApp. write: we could not start, the person has to. closed: not on ALLOWED_READERS.
 Outcome = Literal["sent", "write", "closed"]
 
-INVITATION = ("Hi, I am furo, your news kid on WhatsApp. You left your number on our site to get the news. Shall we start?",
-              "Oi, eu sou o furo, seu jornaleiro no WhatsApp. Você deixou seu número no nosso site para receber notícias. Vamos começar?")
+INVITATION = ("Hi, I am nino, your news kid on WhatsApp. You left your number on our site to get the news. Shall we start?",
+              "Oi, eu sou o nino, seu jornaleiro no WhatsApp. Você deixou seu número no nosso site para receber notícias. Vamos começar?")
 INVITATION_BUTTONS = [("hi:start", ("Let's go", "Vamos")), ("hi:no", ("It wasn't me", "Não fui eu"))]
 ALREADY = ("I am already here. Your news comes in the morning, and you can call me anytime.", "Já estou por aqui. Suas notícias chegam de manhã, e você pode me chamar quando quiser.")
 

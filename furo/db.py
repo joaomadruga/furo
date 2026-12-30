@@ -152,7 +152,7 @@ class Database:
         self.run("INSERT INTO messages(reader,role,text,at) VALUES(?,?,?,?)", reader, role, text[:6000], iso(now()))
 
     def conversation(self, reader: str, n: int = 16) -> list[dict]:
-        return self.all("SELECT role,text,at FROM messages WHERE reader=? ORDER BY id DESC LIMIT ?", reader, n)[::-1]
+        return self.all("SELECT CASE role WHEN 'furo' THEN 'nino' ELSE role END role,text,at FROM messages WHERE reader=? ORDER BY id DESC LIMIT ?", reader, n)[::-1]
 
     def score(self, reader: str) -> tuple[int, int]:
         r = self.one("SELECT COALESCE(SUM(correct),0) a, COUNT(correct) t FROM games WHERE reader=?", reader)

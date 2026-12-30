@@ -59,8 +59,8 @@ class Core:
     def today(self) -> str:
         return now().astimezone(ZoneInfo(self.cfg.timezone)).date().isoformat()
 
-    def save_image(self, png: bytes) -> str:
-        return self.save_media(png, "png")
+    def save_image(self, jpg: bytes) -> str:
+        return self.save_media(jpg, "jpg")
 
     def save_media(self, content: bytes, extension: str) -> str:
         """Unguessable name: the folder is public so that WhatsApp can download from it."""

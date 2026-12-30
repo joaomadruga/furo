@@ -29,7 +29,7 @@ QUIET_MINUTES = 8
 WATCH_MINUTES = 5  # each look also keeps the Sprite awake
 LASTS = timedelta(hours=1)
 WAITS_FOR_PEOPLE = timedelta(hours=2)
-CALLED = re.compile(r"\bfuro\b", re.I)
+CALLED = re.compile(r"\b(nino|furo)\b", re.I)  # furo is the old name, which some people still use
 FREE = ("answer", "moderate")  # moves that do not wait for the gap
 
 
@@ -48,7 +48,7 @@ def _clean(text: str, limit: int) -> str:
 
 async def _say(n: "Core", id_: str, text: str) -> None:
     await n.groups.say(id_, text)
-    n.db.run("INSERT INTO group_messages(grp,sender,name,text,at) VALUES(?,'furo','furo',?,?)", id_, text, iso(now()))
+    n.db.run("INSERT INTO group_messages(grp,sender,name,text,at) VALUES(?,'furo','nino',?,?)", id_, text, iso(now()))
 
 
 # ── invitation ──
@@ -87,8 +87,8 @@ async def start(n: "Core", topic: str, readers: list[str], task: int) -> None:
         source = sources[plan.source] if 0 <= plan.source < len(sources) else sources[0]
         if (await n.checker.check(plan.news, source)).result != "supports":
             return log.info("group on %s not made: the opening did not pass the Checker", topic)
-        made = await n.groups.create(f"furo: {plan.name}", tr(f"{plan.question}\n\nfuro is an AI and hosts this conversation. It ends in an hour. Everyone here can see your number.",
-                                                              f"{plan.question}\n\nO furo é uma AI e media esta conversa. Ela termina em uma hora. Todos aqui veem o seu número."))
+        made = await n.groups.create(f"nino: {plan.name}", tr(f"{plan.question}\n\nnino is an AI and hosts this conversation. It ends in an hour. Everyone here can see your number.",
+                                                              f"{plan.question}\n\nO nino é uma AI e media esta conversa. Ela termina em uma hora. Todos aqui veem o seu número."))
         n.db.run("INSERT INTO groups(id,task,topic,question,opening,invite,language,status,created) VALUES(?,?,?,?,?,?,?,'inviting',?)", made["id"], task, topic,
                  plan.question, f"{plan.news}\n{source.url}\n\n*{plan.question}*", made["invite"], language.current(), iso(now()))
         g = _get(n, made["id"])
@@ -118,7 +118,7 @@ def receive(n: "Core", e: dict) -> bool:
             n.db.run("DELETE FROM group_people WHERE grp=? AND person=?", g["id"], str(p))
     elif e.get("type") == "message" and (text := _clean(str(e.get("text", "")), 1500)):
         name = _clean(str(e.get("name", "")), 30).replace(":", "") or tr("Someone", "Alguém")
-        if name.casefold() == "furo":
+        if name.casefold() == "nino":
             name = f"{name} (2)"
         row = n.db.run("INSERT OR IGNORE INTO group_messages(id,grp,sender,name,text,at) VALUES(?,?,?,?,?,?)", str(e["id"]), g["id"], str(e.get("sender")), name, text, iso(now()))
         if not row.rowcount:
@@ -154,7 +154,7 @@ async def turn(n: "Core", id_: str, message: int, called: bool) -> None:
     if not called and messages[-1]["rowid"] != message:
         return  # they are still writing: the last message brings its own turn
     free = may_speak(messages)
-    t = await n.mediator.turn(g["question"], messages, "someone called furo by name" if called else "people are talking" if free else "furo spoke a moment ago")
+    t = await n.mediator.turn(g["question"], messages, "someone called nino by name" if called else "people are talking" if free else "nino spoke a moment ago")
     if t.move == "silent" or not (free or t.move == "moderate" or (called and t.move in ("answer", "check"))):
         return log.info("group: silent (%s)", t.move)
     if t.move == "answer" and not called:

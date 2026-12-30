@@ -97,8 +97,8 @@ async def _write_news(s: Script) -> None:
 async def _write_debate(s: Script) -> None:
     plan = await s.n.podcaster.plan_debate(s.sources)
     table = guests(plan)
-    s.add(MODERATOR, tr("The furo debate starts now. This programme is made by artificial intelligence, and the guests are fictional characters. At the table today: ",
-                        "Começa agora o debate do furo. Este programa é feito por inteligência artificial, e os convidados são personagens fictícios. Na roda de hoje: ")
+    s.add(MODERATOR, tr("The nino debate starts now. This programme is made by artificial intelligence, and the guests are fictional characters. At the table today: ",
+                        "Começa agora o debate do nino. Este programa é feito por inteligência artificial, e os convidados são personagens fictícios. Na roda de hoje: ")
           + "; ".join(f"{g.name}, {g.role}" for g in plan.guests) + ".")
     for i, question in enumerate(plan.questions):
         a, b, c = (table[(i + k) % 3] for k in range(3))  # everybody opens a block, everybody answers

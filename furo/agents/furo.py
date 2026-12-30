@@ -69,7 +69,7 @@ async def set_interest(subject: str, level: Literal["more", "less", "avoid", "ke
 
 @tool
 async def set_language(to: Literal["en", "pt"], runtime: ToolRuntime[Context]) -> str:
-    """Change the language of everything furo sends to this reader, from now on. Only when the reader asks for it. en: English, pt: Portuguese."""
+    """Change the language of everything nino sends to this reader, from now on. Only when the reader asks for it. en: English, pt: Portuguese."""
     c = runtime.context
     c.core.db.set_language(c.reader, to)
     return f"Saved. Write this answer in {language.NAMES[to]} already."

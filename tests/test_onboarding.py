@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from PIL import Image, ImageChops, ImageSequence, ImageStat
 from test_flows import reader, says
 
 from furo import language
@@ -10,6 +11,7 @@ from furo import schemas as S
 from furo import stories
 from furo.db import iso, now
 from furo.render import onboarding as art
+from furo.render.photo import usable
 from furo.render.stickers import STICKERS
 
 
@@ -20,9 +22,28 @@ def turn(**k):
 def test_every_picture_ships_with_the_code():
     for code in language.NAMES:
         with language.using(code):
-            assert {f.stem for f in (art.FOLDER / code).glob("*.png")} == set(art.pictures())
+            assert {f.stem for f in (art.FOLDER / code).glob("*.jpg")} == set(art.pictures())
             assert all(len(t.button) <= 20 for t in art.TOPICS.values())
     assert {f.stem for f in art.FOLDER.glob("*.webp")} == {f"sticker-{k}" for k in STICKERS}
+
+
+def test_stickers_fit_whatsapp_and_loop():
+    """WhatsApp takes 512×512, up to 500 KB and 10 seconds. The end meets the beginning."""
+    for name, sticker in STICKERS.items():
+        f = art.FOLDER / f"sticker-{name}.webp"
+        with Image.open(f) as im:
+            frames = [x.convert("RGBA").copy() for x in ImageSequence.Iterator(im)]
+        assert frames[0].size == (512, 512) and f.stat().st_size <= 500_000 and sticker.seconds <= 10
+        change = ImageStat.Stat(ImageChops.difference(frames[0], frames[-1])).mean
+        assert max(change) < 1
+        assert all(x.getchannel("A").getbbox()[k] >= 8 for x in frames for k in (0, 1)) and all(x.getchannel("A").getbbox()[k] <= 504 for x in frames for k in (2, 3))
+
+
+def test_every_photo_has_its_credit_and_source():
+    readme = (art.PHOTOS / "README.md").read_text()
+    for f in art.PHOTOS.glob("*.jpg"):
+        assert f"`{f.name}`" in readme and usable(f.read_bytes())
+    assert all(t.credit for t in art.TOPICS.values())
 
 
 async def first_game(n, drain):

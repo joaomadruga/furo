@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import re
+import socket
 import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
-from urllib.parse import urldefrag, urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 import httpx
 
@@ -53,6 +55,12 @@ class Hit:
     date: str = ""
 
 
+@dataclass
+class Page:
+    text: str
+    photo: str = ""  # the picture the outlet itself chose to represent the story when it is shared
+
+
 def _host(url: str) -> str:
     return re.sub(r"^www\d*\.", "", urlparse(url).hostname or "").lower()
 
@@ -83,6 +91,25 @@ def _normal(t: str) -> str:
 def quote_exists(quote: str, page: str) -> bool:
     c = _normal(quote)
     return len(c.split()) >= 4 and f" {c} " in f" {_normal(page)} "
+
+
+def _share_picture(metadata: dict, url: str) -> str:
+    v = metadata.get("ogImage") or metadata.get("og:image") or ""
+    v = v[0] if isinstance(v, list) and v else v
+    return urljoin(url, v) if isinstance(v, str) and v else ""
+
+
+async def _public_address(host: str) -> str | None:
+    """The address to connect to, or None when any of them is inside our own network. The page chooses the link, so it is not trusted."""
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError):
+        return None
+    ips = [str(f[4][0]) for f in found]
+    return min(ips, key=lambda i: ":" in i) if ips and all(ipaddress.ip_address(i).is_global for i in ips) else None  # IPv4 first
+
+
+MAX_PHOTO = 12_000_000
 
 
 def _plain(t: str) -> str:
@@ -130,6 +157,19 @@ def split_issue(url: str, markdown: str) -> list[tuple[Hit, str]]:
             body.append(line)
     close()
     return out
+
+
+def _picture(issue: str, title: str) -> str:
+    """The picture inside one story of an issue. The share picture of the page belongs to the whole issue, so it would be wrong for most stories."""
+    inside = False
+    for line in issue.split("\n"):
+        if m := re.match(r"(#|#{5,6}) (.*)", line):
+            if inside:
+                break
+            inside = len(m[1]) == 1 and re.sub(r"[*_\\]", "", _plain(m[2])).strip() == title
+        elif inside and (m := re.search(r"!\[[^\]]*\]\((https://[^)\s]+)", line)):
+            return m[1]
+    return ""
 
 
 class News:
@@ -192,19 +232,49 @@ class News:
                 out.setdefault(m[1], Hit(f"https://www.morningbrew.com/stories/{m[1]}", a.title or m[1].replace("-", " "), a.summary, a.date))
         return list(out.values())
 
-    async def read(self, url: str) -> str | None:
+    async def page(self, url: str) -> Page | None:
         issue, story = urldefrag(url)
         if _host(url) == HOUSE["pt"] and "/p/" in issue:
             markdown = (await self._keep(issue, 6 * 60)).get("markdown") or ""
             if story:
-                return next((t for h, t in split_issue(issue, markdown) if h.url == url), None)
-            return _plain(markdown)[:24_000] or None
+                return next((Page(t, _picture(markdown, h.title)) for h, t in split_issue(issue, markdown) if h.url == url), None)
+            return Page(_plain(markdown)[:24_000]) if markdown else None
         try:
             d = await self._firecrawl("scrape", {"url": url, "formats": ["markdown"], "onlyMainContent": True})
         except (httpx.HTTPError, RuntimeError) as ex:
             log.warning("reading failed (%s): %s", type(ex).__name__, url[:120])
             return None
-        return (d.get("markdown") or "")[:24_000] or None
+        text = (d.get("markdown") or "")[:24_000]
+        return Page(text, _share_picture(d.get("metadata") or {}, url)) if text else None
+
+    async def read(self, url: str) -> str | None:
+        page = await self.page(url)
+        return page.text if page else None
+
+    async def photo(self, url: str) -> bytes | None:
+        """Downloads a picture whose link came from a page: https only, public addresses only, checked again at every redirect."""
+        try:
+            async with asyncio.timeout(30):
+                for _ in range(4):
+                    u = httpx.URL(url)
+                    if u.scheme != "https" or u.port or not (ip := await _public_address(u.host)):
+                        return None
+                    # connects to the address that was checked, so the name cannot point somewhere else in between
+                    async with self.http.stream("GET", u.copy_with(host=ip), headers={"Host": u.host, "User-Agent": "Mozilla/5.0 (compatible; photo-reader/1.0)", "Accept": "image/jpeg,image/png,image/webp"},
+                                                extensions={"sni_hostname": u.host}, follow_redirects=False, timeout=20) as r:
+                        if r.is_redirect:
+                            url = urljoin(url, r.headers.get("location", ""))
+                            continue
+                        r.raise_for_status()
+                        content = b""
+                        async for part in r.aiter_bytes():
+                            content += part
+                            if len(content) > MAX_PHOTO:
+                                return None
+                        return content
+        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as ex:
+            log.warning("photo failed (%s): %s", type(ex).__name__, outlet(url))
+        return None
 
     async def checks(self, query: str, limit: int = 5) -> list[Hit]:
         """Published fact-checks. Uses Google's API when there is a key, otherwise searches the fact checkers' sites."""

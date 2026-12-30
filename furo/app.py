@@ -27,7 +27,7 @@ from .voice import Kokoro
 from .whatsapp import WhatsApp, signature_ok, parse_event
 
 log = logging.getLogger(__name__)
-MEDIA_TYPES = {"png": "image/png", "webp": "image/webp", "mp3": "audio/mpeg"}
+MEDIA_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "mp3": "audio/mpeg"}
 
 
 @asynccontextmanager
@@ -113,7 +113,7 @@ def create_app(cfg: Config | None = None, **parts) -> FastAPI:
     @app.get("/media/{name}")
     async def media(name: str):
         stored = cfg.media / name
-        if not re.fullmatch(r"[\w-]{20,64}\.(png|webp|mp3)", name) or not stored.is_file():
+        if not re.fullmatch(r"[\w-]{20,64}\.(jpg|png|webp|mp3)", name) or not stored.is_file():
             raise HTTPException(404)
         return FileResponse(stored, media_type=MEDIA_TYPES[name.rsplit(".", 1)[1]], headers={"X-Robots-Tag": "noindex"})
 

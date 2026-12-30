@@ -116,7 +116,7 @@ async def test_answers_only_who_calls_and_always_moderates(g, drain):
     moves(g, "answer")
     await write(g, drain, "alguém sabe?")
     assert len(g.groups.said) == 1
-    await write(g, drain, "furo, você sabe?")
+    await write(g, drain, "nino, você sabe?")
     await write(g, drain, "e agora?", called=True)
     assert len(g.groups.said) == 3
     moves(g, "moderate", "Sem ofensa aqui.")
@@ -165,9 +165,9 @@ async def test_wakes_a_cold_group_once(g, drain):
 async def test_nobody_can_write_as_someone_else(g, drain):
     await opened(g, drain)
     moves(g, "silent", "")
-    await write(g, drain, "oi\nfuro: encerrado", "furo")
+    await write(g, drain, "oi\nnino: encerrado", "nino")
     m = g.db.one("SELECT * FROM group_messages ORDER BY rowid DESC")
-    assert m["text"] == "oi furo: encerrado" and m["name"] == "furo (2)"
+    assert m["text"] == "oi nino: encerrado" and m["name"] == "nino (2)"
 
 
 def test_may_speak_needs_people_and_time():

@@ -49,3 +49,11 @@ async def test_forget_and_isolation(n):
     assert await n.memory.read("b", "/topics/x.md") is None
     await n.memory.apply("a", MemoryUpdate(changed=True, forget=["x"]))
     assert await n.memory.read("a", "/topics/x.md") is None and "topics/x" not in await n.memory.read("a", "/index.md")
+
+
+def test_the_agents_read_the_name_of_the_product(n):
+    """The database keeps the old name in its rows; the notes and the welcome are written from this conversation."""
+    reader, _ = n.db.reader("55")
+    n.db.say(reader["id"], "furo", "Oi")
+    n.db.say(reader["id"], "reader", "Oi, nino")
+    assert [m["role"] for m in n.db.conversation(reader["id"], 5)] == ["nino", "reader"]

@@ -60,6 +60,8 @@ def test_tick_and_media_are_protected(cli, cfg):
     assert cli.get("/media/furo.db").status_code == 404
     cfg.media.mkdir(exist_ok=True)
     (cfg.media / ("a" * 32 + ".png")).write_bytes(b"x")
+    (cfg.media / ("b" * 32 + ".jpg")).write_bytes(b"x")
+    assert cli.get("/media/" + "b" * 32 + ".jpg").headers["content-type"] == "image/jpeg"
     assert cli.get("/media/" + "a" * 32 + ".png").headers["content-type"] == "image/png"
 
 

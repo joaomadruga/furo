@@ -14,9 +14,9 @@ from .. import interest, stories
 from ..db import now, iso, new_id
 from ..language import current, tr
 from ..memory import EMPTY_PROFILE, slug
-from ..agents import prompts
 from ..render import ready_made
 from ..render.engine import Picture
+from ..render.photo import Photo, usable
 from . import podcast
 from ..schemas import FakeStory, GapStory, NewsItem, Source
 from ..whatsapp import CAROUSEL_BODY_LIMIT
@@ -33,9 +33,6 @@ LISTEN_ONE = ("Rather listen?", "Prefere ouvir?")
 NEWS_CTA = ("See more", "Ver mais")
 MAX_NEWS = 3
 COVER_LIGHTS = ["first-light", "clear", "blossom"]
-COVER_LAYOUTS = ["headline in the left column with the outlet under it, the drawing filling the right side at almost full height",
-                 "the drawing filling the left side at almost full height, headline in the right column with the outlet under it",
-                 "headline in the left column, vertically centered; the drawing on the right, tilted, with the logo above the headline"]
 GAME_EVERY = 3
 EXPLORE = "Bring something new today: one story from a subject that is not listed here."
 FAKE_TEXT = ("*Spot the fake.* Two are true, one is not. Swipe and tap the lie.", "*Qual é a falsa?* Duas são verdade, uma não. Passe os cartões e toque na mentira.")
@@ -126,16 +123,11 @@ async def create_gap(n: "Core", reader: str, sources: list[Source], edition: str
     before, after = p.before.strip(), p.after.strip()
     options = [p.answer, *p.wrong]
     random.shuffle(options)
-    texts = [t for t in (before, after) if t]
-    pics, _, a1 = await n.writer.design(
-        "A true headline with a HOLE where words are missing. Draw the hole inline between the two texts, as wide as a word; "
-        "it is the hero. Never write the answer or the options.\n"
-        f"Reading order: {before!r} + HOLE + {after!r}", "card", texts, ready_made.gap(before, after), optional=[tr(*ready_made.GAP)])
-    reveal, _, a2 = await n.writer.design(
-        f"The reveal of the headline game: the complete headline, with “{p.answer}” highlighted by color or shape.", "card", [p.sentence, f.outlet],
-        ready_made.gap_reveal(p.sentence, f.outlet), optional=[tr(*ready_made.FULL)])
-    names = [n.save_image(pics[0].png), n.save_image(reveal[0].png)]
-    log.info("gap ready (Writer's artwork: %s, %s)", a1, a2)
+    question = await n.writer.ready(ready_made.gap(before, after), [tr(*ready_made.GAP), *(t for t in (before, after) if t)])
+    photo, drawing = await _hero(n, f, f"{p.sentence}. {p.context}")  # the answer opens onto the real thing
+    reveal = await n.writer.ready(ready_made.gap_reveal(before, p.answer, after, f.outlet, "photo" if photo else "drawing" if drawing else "peek"),
+                                  [tr(*ready_made.GAP), p.sentence, f.outlet], photo, drawing)
+    names = [n.save_image(question.jpg), n.save_image(reveal.jpg)]
     return _save(n, reader, edition, "gap", {
         "images": names, "options": options, "correct_index": options.index(p.answer), "sentence": p.sentence, "context": p.context, "url": f.url, "outlet": f.outlet})
 
@@ -161,16 +153,10 @@ async def create_fake(n: "Core", reader: str, sources: list[Source], edition: st
     items, k = r
     if edition and not items[k]["url"]:
         return None
-    pics, _, a1 = await n.writer.design(
-        "One card of a game with three headlines, two true and one false. The label must be impossible to miss, so a screenshot of a single card "
-        "is never mistaken for news.", "square", [tr(*ready_made.FAKE), "{{letter}}", "{{headline}}"], ready_made.fake_template(),
-        variants=[{"letter": LETTERS[i], "headline": x["headline"]} for i, x in enumerate(items)])
-    title = ready_made.was_fake(LETTERS[k])
-    reveal, _, a2 = await n.writer.design(
-        "The reveal: which headline was false. Make it unmistakable that the quoted headline is FALSE. You may use the sign data-sign=\"false\".",
-        "square", [title, items[k]["headline"]], ready_made.fake_reveal(LETTERS[k], items[k]["headline"]), optional=[tr(*ready_made.FAKE), tr(*ready_made.FALSE)])
-    log.info("fake ready (Writer's artwork: %s, %s)", a1, a2)
-    return _save(n, reader, edition, "fake", {"images": [n.save_image(i.png) for i in [*pics, *reveal]], "items": items, "correct_index": k})
+    card, label = ready_made.fake_template(), tr(*ready_made.FAKE)
+    pics = [await n.writer.ready(card, [label, "{{letter}}", "{{headline}}"], values={"letter": LETTERS[i], "headline": x["headline"]}) for i, x in enumerate(items)]
+    pics.append(await n.writer.ready(ready_made.fake_reveal(LETTERS[k], items[k]["headline"]), [label, ready_made.was_fake(LETTERS[k]), tr(*ready_made.FALSE), items[k]["headline"]]))
+    return _save(n, reader, edition, "fake", {"images": [n.save_image(i.jpg) for i in pics], "items": items, "correct_index": k})
 
 
 def request_challenge(n: "Core", reader: str, edition: str) -> bool:
@@ -275,16 +261,39 @@ async def _quiz(n: "Core", i: NewsItem, source: Source) -> dict | None:
     return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip())}
 
 
+async def _photo(n: "Core", source: Source, story: str) -> Photo | None:
+    """The photo of the story's own page. The outlet's name on the piece is its source. Without a good one, the piece uses the design that needs none."""
+    if not n.cfg.story_photos or not source.photo:
+        return None
+    try:
+        content = await n.reporter.web.photo(source.photo)
+        if not content or not await asyncio.to_thread(usable, content):
+            log.info("photo of %s %s", source.outlet, "not usable" if content else "not downloaded")
+            return None
+        c = await n.writer.look(content, story)
+    except Exception as ex:  # a photo is never worth losing the edition
+        log.warning("photo of %s lost: %s", source.outlet, type(ex).__name__)
+        return None
+    log.info("photo of %s %s: %s", source.outlet, "used" if c.usable else "refused", c.reason)
+    if not c.usable:
+        return None
+    return Photo(content, "", (min(1, max(0, c.x)), min(1, max(0, c.y))))
+
+
+async def _hero(n: "Core", source: Source, story: str, heavy: bool = False) -> tuple[Photo | None, bytes | None]:
+    """What the reader sees beside the headline: the outlet's photo, or a drawing. Nobody draws a tragedy."""
+    photo = await _photo(n, source, story)
+    return photo, None if photo or heavy else await n.writer.illustrate(story)
+
+
 async def _covers(n: "Core", news: list[tuple[NewsItem, Source]]) -> list[Picture]:
-    """One drawing per story. Code deals the lights and the layouts, so two covers of the same carousel never look alike."""
-    lights, layouts = random.sample(COVER_LIGHTS, len(COVER_LIGHTS)), random.sample(COVER_LAYOUTS, len(COVER_LAYOUTS))
+    """A photo lights its own page. Code deals the lights of the ones without a photo, so two of the same carousel never look alike."""
+    lights = random.sample(COVER_LIGHTS, len(COVER_LIGHTS))
 
     async def one(k: int, i: NewsItem, f: Source) -> Picture:
-        light = lights[k % len(lights)]
-        brief = prompts.NEWS_COVER.format(story="\n".join([i.headline, i.summary, *i.article]), light=f"--{light}", layout=layouts[k % len(layouts)])
-        pics, _, by_writer = await n.writer.design(brief, "wide", [i.headline, f.outlet], ready_made.news(i.headline, f.outlet, light), review=True)
-        log.info("cover ready (Writer's artwork: %s)", by_writer)
-        return pics[0]
+        photo, drawing = await _hero(n, f, "\n".join([i.headline, i.summary, *i.article]), i.heavy)
+        light = "overcast" if i.heavy else lights[k % len(lights)]
+        return await n.writer.ready(ready_made.news(i.headline, f.outlet, light, "photo" if photo else "drawing" if drawing else "peek"), [i.headline, f.outlet], photo, drawing)
 
     return list(await asyncio.gather(*(one(k, i, f) for k, (i, f) in enumerate(news))))
 
@@ -301,7 +310,7 @@ async def create_news(n: "Core", reader: str) -> dict:
     _mark_seen(n, reader, [f.url for _, f in news])
     return {"items": [{"story": new_id(), "language": current(), "token": stories.new_token(), "headline": i.headline, "summary": i.summary, "label": i.label, "topic": i.topic,
                        "tags": i.tags, "article": i.article, "section_headings": i.section_headings,
-                       "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.png),
+                       "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.jpg),
                        "facts": [x.model_dump() for x in f.excerpts]} for (i, f), p, q in zip(news, pics, quizzes)]}
 
 

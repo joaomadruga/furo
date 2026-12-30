@@ -1,10 +1,10 @@
-"""Turns the HTML/CSS written by the Writer into a PNG.
+"""Turns our templates into a JPEG, with a photo or a drawing in them. The grain of the light makes a PNG five times heavier.
 
-The Writer is free to lay things out, but its code is treated as untrusted content:
-  1. the HTML goes through an allowlist (no scripts, external images, forms or links);
+The texts and the drawings come from an LLM, so everything is treated as untrusted content:
+  1. the HTML and the SVG go through an allowlist (no scripts, external images, forms or links);
   2. the CSS cannot load anything from outside;
   3. the page opens without JavaScript and without network;
-  4. the result is measured. What fails goes back to the Writer as a list of problems.
+  4. the result is measured. A drawing that fails goes back to the Writer with the problem.
 """
 from __future__ import annotations
 
@@ -24,6 +24,9 @@ import tinycss2
 from PIL import Image
 from playwright.async_api import Browser, Playwright, async_playwright
 
+from . import light
+from .photo import Photo, data_uri
+
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).parent / "assets"
 # WhatsApp crops a carousel picture by itself: to a wide 17:10 when the card has text, to a square when it has none.
@@ -32,6 +35,9 @@ SIZES = {"card": (1200, 628), "square": (1080, 1080), "wide": (1190, 700)}
 SAFE = {"wide": (68, 54)}  # px from the sides, px from the top and the bottom
 MIN_FONT_SIZE = 30
 MIN_CONTRAST = 4.5
+# The part of Peek's outline that a photo is seen through, in its own units. The circle is larger than the picture: it goes on past the top and the right
+# edges, and the top right corner of the picture falls just inside it. The left side, the tail and the bottom are whole.
+HOLE = (-40.98, -31, 32, 46.04)
 MARKS = {"data-logo", "data-peek", "data-sign"}
 
 _TAGS = {"div", "span", "p", "h1", "h2", "h3", "b", "strong", "i", "at", "small", "br", "ul", "ol", "li",
@@ -53,7 +59,7 @@ class ArtworkRejected(Exception):
 
 @dataclass
 class Picture:
-    png: bytes
+    jpg: bytes
     width: int
     height: int
 
@@ -68,7 +74,7 @@ def _css_base() -> str:
     sources = "".join(
         f"@font-face{{font-family:{n};font-weight:{p};src:url(data:font/woff2;base64,"
         f"{base64.b64encode((ASSETS / f'{n}.woff2').read_bytes()).decode()})}}"
-        for n, p in (("Lit", "200 900"), ("Sch", "400 900"), ("Gab", "400 900"), ("GM", "100 900"))
+        for n, p in (("Lit", "200 900"), ("Sch", "400 900"), ("GM", "100 900"))
     )
     return sources + (Path(__file__).parent / "kit.css").read_text()
 
@@ -111,6 +117,89 @@ def _place_marks(html: str) -> tuple[str, list[str]]:
     return html, missing
 
 
+def _numbers(css: str, name: str, how_many: int) -> tuple[float, ...] | None:
+    m = re.search(rf"--{name}\s*:\s*([\d.\s-]+)", css)
+    v = tuple(float(x) for x in m[1].split()) if m else ()
+    return v if len(v) == how_many else None
+
+
+def lights(css: str, W: int, H: int) -> str:
+    """The real lights, with grain, over the plain gradients of kit.css. `--halo: x y radius` (shares of the page) lights Peek from behind."""
+    halo = _numbers(css, "halo", 3)
+    used = [n for n in light.LIGHTS if f"--{n}" in css] or ["first-light"]
+    return ":root{" + "".join(f"--{n}:url({light.named(n, W, H, halo)}) 0 0/100% 100% no-repeat;" for n in used) + "}"
+
+
+def place_photo(photo: Photo, css: str, W: int, H: int) -> tuple[str, str]:
+    """The photo through the furo hole, and the page lit by it. It leaves through the top and the right edges, and the artwork says how much of it shows with `--photo: height`, in px.
+    An artwork that does not say it has no room for a photo."""
+    size = _numbers(css, "photo", 1)
+    if not size:
+        return "", ""
+    h = size[0]
+    path = re.search(r'<path d="([^"]+)"', svgs()["peek-hello"])[1]  # type: ignore[index]
+    x0, y0, x1, y1 = HOLE
+    w = h * (x1 - x0) / (y1 - y0)
+    x, y = W - w, 0
+    im = photo.crop(w / h)
+    glow = "" if "--overcast" in css else f"filter:drop-shadow(0 0 {h * .05:.0f}px rgba(255,255,255,.85)) drop-shadow(0 0 {h * .16:.0f}px rgba(255,255,255,.68))"
+    html = (f'<div data-photo style="position:absolute;left:{x:.2f}px;top:{y}px;width:{w:.2f}px;height:{h}px;{glow}"><svg viewBox="{x0} {y0} {x1 - x0} {y1 - y0}">'
+            f'<clipPath id="hole"><path d="{path}"/></clipPath><image href="{data_uri(im)}" x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" '
+            'preserveAspectRatio="xMidYMid slice" clip-path="url(#hole)"/></svg></div>')
+    return html, ":root{--from-photo:url(" + light.from_photo(im, W, H, (x, y, w, h)) + ") 0 0/100% 100% no-repeat}"
+
+
+_INK_AND_LIGHT = {f"var(--{c})" for c in ("ink", "milk", "air", "sky", "butter", "apricot", "coral", "blush", "lilac", "mint")} | {"none"}
+_CANVAS = 900  # the drawing has 600 units. The rest shows what leaves it
+
+
+_SHAPES = {"path", "circle", "ellipse", "rect", "polygon", "polyline", "line"}
+
+
+def drawing_problems(svg: str) -> list[str]:
+    tags = set(re.findall(r"<([a-z0-9]+)", svg))
+    if tags - _SHAPES - {"g"} or re.sub(r"<[^>]*>", "", svg).strip():  # nothing the Checker did not see may be written in the picture
+        return ["Only shapes: no words and no HTML."]
+    if not tags & _SHAPES:
+        return ["There is no shape in the drawing."]
+    if _FORBIDDEN_CSS.search(svg):
+        return [_CSS_WARNING]
+    colors = {c.strip() for pair in re.findall(r'\b(?:fill|stroke)="([^"]*)"|\b(?:fill|stroke)\s*:\s*([^;"]+)', svg) for c in pair if c}
+    if bad := sorted(colors - _INK_AND_LIGHT):
+        return [f"Colors outside the kit: {', '.join(bad[:6])}. Use only var(--ink), var(--milk), var(--sky), var(--butter), var(--apricot), var(--coral), var(--blush), var(--lilac) and var(--mint)."]
+    return []
+
+
+def trim(png: bytes) -> bytes:
+    """Cuts a drawing to what was painted, so it always fills its place. Raises when it does not work as a hero."""
+    im = Image.open(io.BytesIO(png)).convert("RGBA")
+    box = im.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
+    unit = im.width / _CANVAS
+    w, h = ((box[2] - box[0]) / unit, (box[3] - box[1]) / unit) if box else (0, 0)
+    problems = []
+    if max(w, h) < 200:
+        problems.append("The drawing is almost empty. Fill the canvas with the object.")
+    elif not .5 <= w / h <= 2:
+        problems.append(f"The drawing is {w:.0f} units wide and {h:.0f} tall. Choose an object or an angle closer to a square.")
+    if box and (box[0] <= 1 or box[1] <= 1 or box[2] >= im.width - 1 or box[3] >= im.height - 1):
+        problems.append("The drawing leaves the canvas. Keep the whole object between 0 and 600.")
+    if problems:
+        raise ArtworkRejected(problems)
+    out = io.BytesIO()
+    im.crop(box).save(out, "PNG")
+    return out.getvalue()
+
+
+def place_drawing(png: bytes, css: str) -> str:
+    """The drawing as large as it fits in the place the artwork gives it with `--drawing: x y width height`, in px, and in the middle of it."""
+    place = _numbers(css, "drawing", 4)
+    if not place:
+        return ""
+    x, y, w, h = place
+    return (f'<img data-drawing alt="" src="data:image/png;base64,{base64.b64encode(png).decode()}" '
+            f'style="position:absolute;left:{x:g}px;top:{y:g}px;width:{w:g}px;height:{h:g}px;object-fit:contain">')
+
+
 def words(text: str) -> list[str]:
     t = unicodedata.normalize("NFKC", text).casefold()
     return re.findall(r"\w+", t)
@@ -123,10 +212,10 @@ def check_text(visible: str, allowed: list[str], required: list[str]) -> list[st
     flat = re.sub(r"“\s+", "“", re.sub(r"\s+”", "”", " ".join(visible.split())))
     for t in required:
         if t.startswith("“") and " ".join(t.split()) not in flat:
-            problems.append(f"The claim must appear in quotation marks, exactly like this: {t}. Without them it reads as furo's own statement.")
+            problems.append(f"The claim must appear in quotation marks, exactly like this: {t}. Without them it reads as nino's own statement.")
         elif f" {' '.join(words(t))} " not in vis:
             problems.append(f"Missing exact text: “{t}”.")
-    allowed_words = set(words(" ".join([*allowed, *required, "furo"])))
+    allowed_words = set(words(" ".join([*allowed, *required, "nino"])))
     extras = [p for p in dict.fromkeys(words(visible)) if p not in allowed_words]
     if extras:
         problems.append("Unapproved text in the artwork: " + ", ".join(extras[:12]) + ". Remove it; use only the texts provided.")
@@ -163,12 +252,12 @@ _MEASURE = """() => {
     out.push({ t, rs, cut, covered: pts ? hidden / pts : 0, op, fs: parseFloat(s.fontSize), fw: +s.fontWeight || 400, color: s.color,
       gone: s.visibility !== 'visible' || !rs.length, fill: s.webkitTextFillColor });
   }
-  const marks = [...document.querySelectorAll('[data-logo],[data-peek],[data-sign]')].map(e => {
+  const marks = [...document.querySelectorAll('[data-logo],[data-peek],[data-sign],[data-photo]')].map(e => {
     const s = e.querySelector('svg'), b = (s || e).getBoundingClientRect();
-    return { kind: e.dataset.logo !== undefined ? 'logo' : e.dataset.peek !== undefined ? 'peek' : 'sign', r: [b.x, b.y, b.right, b.bottom] };
+    return { kind: e.dataset.logo !== undefined ? 'logo' : e.dataset.peek !== undefined ? 'peek' : e.dataset.photo !== undefined ? 'photo' : 'sign', r: [b.x, b.y, b.right, b.bottom] };
   });
   // every shape drawn by the Writer, to know how much of the drawing the picture cuts
-  const shapes = [...document.querySelectorAll('#stage svg *')].filter(e => e.getBBox && e.tagName !== 'g' && !e.closest('[data-logo],[data-peek],[data-sign]'))
+  const shapes = [...document.querySelectorAll('#stage svg *')].filter(e => e.getBBox && e.tagName !== 'g' && !e.closest('[data-logo],[data-peek],[data-sign],[data-photo]'))
     .map(e => e.getBoundingClientRect()).filter(b => b.width > 1 || b.height > 1).map(b => [b.x, b.y, b.right, b.bottom]);
   return { W, H, texts: out, marks, shapes };
 }"""
@@ -256,7 +345,9 @@ def assess(m: dict, background: Image.Image, safe: tuple[int, int] | None = None
         span = r[2] - r[0]
         if span < 40:
             p.append(f"The {k['kind']} has no size. Give it a width in px.")
-        if k["kind"] != "peek" and (r[0] < 0 or r[1] < 0 or r[2] > W or r[3] > H):
+        if k["kind"] == "photo":  # it goes to the edges on purpose
+            pass
+        elif k["kind"] != "peek" and (r[0] < 0 or r[1] < 0 or r[2] > W or r[3] > H):
             p.append(f"The {k['kind']} leaves the image.")
         elif safe and (r[0] < mx - 8 or r[1] < my - 8 or r[2] > W - mx + 8 or r[3] > H - my + 8):
             p.append(f"The {k['kind']} is in the margin that WhatsApp crops. Keep it {mx} px from the sides and {my} px from the top and bottom.")
@@ -266,7 +357,7 @@ def assess(m: dict, background: Image.Image, safe: tuple[int, int] | None = None
         for _, name, rs in items:
             if any(_overlap(inner, x) > 0.03 for x in rs):
                 p.append(f"The {k['kind']} is on top of {name}.")
-    if not any(k["kind"] == "logo" for k in m["marks"]):
+    if not any(k["kind"] in ("logo", "photo") for k in m["marks"]):  # the hole around a photo is already the brand
         p.append('The logo is missing: <div data-logo="color" class="..."></div>.')
     return list(dict.fromkeys(p))
 
@@ -293,9 +384,9 @@ class Renderer:
         self._browser = self._pw = None
 
     async def render(self, html: str, css: str, size: str, *, allowed: list[str], required: list[str],
-                     strict: bool = True) -> Picture:
-        """Returns the PNG or raises ArtworkRejected with everything that has to change.
-        `strict=False` is only for ready-made artwork, written by us: it logs the problem and delivers."""
+                     strict: bool = True, photo: Photo | None = None, drawing: bytes | None = None) -> Picture:
+        """Returns the picture or raises ArtworkRejected with everything that has to change.
+        `strict=False` logs the problem and delivers: for the reader, a small defect is better than no picture."""
         W, H = SIZES[size]
         if len(html) + len(css) > 40_000:
             raise ArtworkRejected(["HTML and CSS exceed 40,000 characters. Simplify."])
@@ -310,10 +401,16 @@ class Renderer:
         body, missing = _place_marks(cleaned)
         if missing:
             raise ArtworkRejected(missing)
+        lit = await asyncio.to_thread(lights, css + inline, W, H)
+        if photo:
+            hole, from_photo = await asyncio.to_thread(place_photo, photo, css, W, H)
+            body, lit = hole + body, lit + from_photo
+        elif drawing:
+            body = place_drawing(drawing, css) + body
         page = (
             '<!doctype html><html lang="pt-BR"><meta charset="utf-8">'
-            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:">'
-            f'<style>{_css_base()}</style><style>{css}</style>'
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; img-src data:">'
+            f'<style>{_css_base()}{lit}</style><style>{css}</style>'
             f'<body><div id="stage">{body}</div></body></html>'
         )
         try:
@@ -325,8 +422,37 @@ class Renderer:
         if problems and strict:
             raise ArtworkRejected(problems)
         if problems:
-            log.warning("ready-made artwork has a defect: %s", "; ".join(problems))
-        return Picture(png, W, H)
+            log.warning("artwork has a defect: %s", "; ".join(problems))
+        out = io.BytesIO()
+        Image.open(io.BytesIO(png)).convert("RGB").save(out, "JPEG", quality=90, subsampling=0, optimize=True)
+        return Picture(out.getvalue(), W, H)
+
+    async def draw(self, svg: str) -> bytes:
+        """The Writer's drawing alone, on nothing, as a PNG cut to its edges. Raises ArtworkRejected with what has to change."""
+        if len(svg) > 40_000:
+            raise ArtworkRejected(["The drawing exceeds 40,000 characters. Simplify."])
+        cleaned = re.sub(r"</?svg\b[^>]*>", "", clean_html(f"<svg>{svg}</svg>"))  # only its shapes: the canvas is ours
+        if problems := drawing_problems(cleaned):
+            raise ArtworkRejected(problems)
+        edge = (_CANVAS - 600) // 2
+        page = ('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
+                f'<style>{(Path(__file__).parent / "kit.css").read_text()}html,body{{background:none!important}}'
+                f'svg{{width:{_CANVAS}px;height:{_CANVAS}px;overflow:hidden!important;fill:var(--milk);stroke:var(--ink);stroke-width:12;stroke-linejoin:round;stroke-linecap:round}}</style>'
+                f'<svg viewBox="{-edge} {-edge} {_CANVAS} {_CANVAS}">{cleaned}</svg>')
+        try:
+            async with self._slots, asyncio.timeout(40):
+                ctx = await (await self._get_browser()).new_context(viewport={"width": _CANVAS, "height": _CANVAS}, device_scale_factor=2, java_script_enabled=False, offline=True)
+                try:
+                    pg = await ctx.new_page()
+                    pg.set_default_timeout(15_000)
+                    await pg.route("**/*", lambda r: r.abort())
+                    await pg.set_content(page, wait_until="load")
+                    png = await pg.screenshot(type="png", omit_background=True, animations="disabled")
+                finally:
+                    await ctx.close()
+        except TimeoutError:
+            raise ArtworkRejected(["The drawing took too long to open. Simplify it."]) from None
+        return await asyncio.to_thread(trim, png)
 
     async def _shoot(self, page: str, W: int, H: int) -> tuple[dict, bytes, Image.Image]:
         browser = await self._get_browser()

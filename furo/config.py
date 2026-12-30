@@ -26,6 +26,7 @@ class Config(BaseSettings):
     firecrawl_api_key: str = ""
     firecrawl_base_url: str = ""
     google_factcheck_key: str = ""
+    story_photos: bool = True  # the outlet's own photo on the covers. False = a drawing instead
 
     # WhatsApp (Kapso)
     kapso_api_key: str = ""

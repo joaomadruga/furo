@@ -1,98 +1,95 @@
-"""Animated Peek stickers for the welcome. Drawn once with `furo render-onboarding`: WebP, 512×512, under 500 KB (WhatsApp's limits)."""
+"""Animated Peek stickers for the welcome, moved by the engine of the brand book (assets/peek.js, copied without changes).
+Drawn once with `furo render-onboarding`: WebP, 512×512, under 500 KB and 10 seconds (WhatsApp's limits)."""
 from __future__ import annotations
 
+import asyncio
 import io
-import re
-from math import cos, pi, sin
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image
+from playwright.async_api import Browser
 
-from .engine import Renderer, svgs
+from .engine import ASSETS, Renderer
 
-SIZE, FPS, SECONDS, MAX_BYTES = 512, 15, 2.4, 500_000
-_COLORS = ["#FF9277", "#FFE394", "#A9D2FF", "#BFECD6", "#FFB9CB", "#CBBBFF"]
-
-
-def _ease(t: float, a: float, b: float) -> float:
-    """0 before a, 1 after b, smooth in between."""
-    x = min(1.0, max(0.0, (t - a) / (b - a)))
-    return x * x * (3 - 2 * x)
+SIZE, FPS, MAX_BYTES = 512, 20, 500_000
 
 
-def _bump(t: float, a: float, b: float) -> float:
-    return sin(pi * (t - a) / (b - a)) if a < t < b else 0.0
+INK = (0x16, 0x14, 0x1F)
 
 
-def _bar(cx: float, h: float, cy: float = -3) -> str:
-    return f'<rect x="{cx - 5.25:.2f}" y="{cy - h / 2:.2f}" width="10.5" height="{h:.2f}" rx="{min(5.25, h / 2):.2f}" fill="#fff"/>'
+def _levels(dark: int) -> list[int]:
+    """Nine shades between a dark value and 255. A flat drawing needs no more in its edges, and the file is half the size."""
+    return [round(dark + round(max(0, v - dark) / (255 - dark) * 8) * (255 - dark) / 8) for v in range(256)]
 
 
-def _smile(cx: float) -> str:
-    return f'<path d="M{cx - 6.8} .6Q{cx} -12 {cx + 6.8} .6" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>'
+_LEVELS = [x for dark in (*INK, 0) for x in _levels(dark)]
 
 
-def _eyes(dx: float = 0, open_l: float = 1, open_r: float = 1, dy: float = 0) -> str:
-    return _bar(-10.5 + dx, max(5, 24 * open_l), -3 + dy) + _bar(14.5 + dx, max(5, 24 * open_r), -3 + dy)
+class Sticker(NamedTuple):
+    clip: str     # one of the movements of the brand book
+    seconds: int  # a multiple of 4, the length of one breath, so that the end meets the beginning
+    box: str      # what the picture shows
 
 
-def _peek(eyes: str, x: float = 0, y: float = 0, rot: float = 0, squash: float = 0) -> str:
-    body = re.search(r"<path[^>]*/>", svgs()["peek-hello"])[0]  # type: ignore[index]
-    body = body.replace("/>", ' stroke="#fff" stroke-width="7" stroke-linejoin="round" paint-order="stroke"/>')  # Ink vanishes on dark mode
-    return (f'<g transform="translate({x:.2f} {y:.2f}) translate(0 44) rotate({rot:.2f}) scale({1 + squash:.3f} {1 - squash:.3f}) translate(0 -44)">'
-            f"{body}{eyes}</g>")
+STICKERS = {
+    "hello": Sticker("hole", 8, "-71 -86 146 146"),      # becomes a hole, peeks out and pops back up
+    "correct": Sticker("done", 4, "-65 -78 136 136"),    # bounces and celebrates
+    "wrong": Sticker("blocked", 4, "-60 -62 124 124"),   # shakes its head
+}
+
+# The engine expects the elements of the brand book's page
+_PAGE = """<style>*{margin:0}svg{display:block}#grid>*{display:none}#big-marks{display:block!important}
+.outline *{fill:#fff!important;stroke:#fff!important;stroke-width:7px!important;stroke-linejoin:round}</style>
+<svg width="0" height="0" style="position:absolute"><path id="tmpPath"/></svg>
+<div id="grid"><div id="big-marks"></div><div id="chat-marks"></div><div id="row"></div><div id="motions"></div><div id="pages"></div><div id="say"></div></div>"""
+
+# One loop runs before the recording, so that nothing starts from rest. Glances and blinks at random would break the loop: only the clip's own stay.
+_SETUP = """([box, clip, size]) => {
+  const api = window.__peek, s = api.slots[0];
+  api.manual = true;
+  s.svg.setAttribute('viewBox', box); s.svg.setAttribute('width', size); s.svg.setAttribute('height', size);
+  s.root.setAttribute('fill', '#16141F'); s.root.style.color = '#16141F';
+  const outline = document.createElementNS('http://www.w3.org/2000/svg', 'g');  // Ink vanishes on dark mode
+  outline.setAttribute('class', 'outline'); s.svg.insertBefore(outline, s.root);
+  s.order = ['idle']; s.auto.x = s.auto.y = s.gx = s.gy = 0;
+  const calm = () => { s.auto.next = s.eye.next = 1e9; s.eye.dbl = false; };
+  window.loop = () => { s.fT = s.bT = 0; api.play(0, clip); calm(); };
+  window.go = seconds => {
+    for (let i = 0; i < Math.round(seconds * 100); i++) { api.tick(.01); calm(); if (s.sp.m.x > .98) s.fT = s.bT; }  // unseen inside the hole
+    outline.setAttribute('transform', s.ch.getAttribute('transform')); outline.replaceChildren(s.artGroup.cloneNode(true));
+  };
+}"""
 
 
-def hello(t: float) -> str:
-    """Hops in place, sways like a wave, and winks."""
-    sway = sin(2 * pi * 3 * _ease(t, .15, .72)) * 13
-    hop = _bump(t, .02, .15)
-    wink = _bump(t, .76, .92)
-    return _peek(_eyes(sway * .25, 1, 1 - wink), y=-15 * hop, rot=sway + 7 * wink, squash=.09 * _bump(t, .15, .21))
-
-
-def correct(t: float) -> str:
-    """Three jumps with confetti."""
-    p = (t * 3) % 1
-    jump, land = _bump(p, .12, .82), _bump(p, .82, 1) + _bump(p, 0, .12)
-    bits = ""
-    for i in range(14):
-        a, q = 2 * pi * i / 14 + .2, (t + i * .071) % 1
-        r, fade = 34 + 40 * _ease(q, 0, .8), sin(pi * q)
-        cx, cy = 2 + r * cos(a), -4 + r * sin(a) + 14 * q * q
-        bits += f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{4.6 * fade:.2f}" fill="{_COLORS[i % 6]}" stroke="#fff" stroke-width="{1.6 * fade:.2f}"/>'
-    return bits + _peek(_smile(-10.5) + _smile(14.5), y=-17 * jump, rot=7 * sin(2 * pi * t * 1.5) * jump, squash=.11 * land - .05 * jump)
-
-
-def wrong(t: float) -> str:
-    """Shakes its head, looks aside a little embarrassed, and perks up."""
-    shake = sin(2 * pi * 3 * _ease(t, .02, .4)) * 7
-    shy = _ease(t, .42, .54) * (1 - _ease(t, .84, .96))
-    blink = _bump(t, .64, .72)
-    return _peek(_eyes(shake * .6 + 6 * shy, 1 - .25 * shy - .7 * blink, 1 - .45 * shy - .5 * blink, 3 * shy), x=shake, rot=-9 * shy, squash=.07 * shy)
-
-
-STICKERS = {"hello": hello, "correct": correct, "wrong": wrong}
+async def _record(browser: Browser, sticker: Sticker) -> list[Image.Image]:
+    page = await browser.new_page(viewport={"width": SIZE, "height": SIZE})
+    try:
+        await page.set_content(_PAGE)
+        await page.add_script_tag(content=(ASSETS / "peek.js").read_text())
+        await page.evaluate(_SETUP, [sticker.box, sticker.clip, SIZE])
+        await page.evaluate("s => { loop(); go(s); loop() }", sticker.seconds)
+        frames = []
+        for _ in range(sticker.seconds * FPS):
+            frames.append(Image.open(io.BytesIO(await page.screenshot(omit_background=True))).convert("RGBA").point(_LEVELS))
+            await page.evaluate("s => go(s)", 1 / FPS)
+        return frames
+    finally:
+        await page.close()
 
 
 async def build(folder: Path) -> list[Path]:
     r = Renderer()
-    done = []
     try:
-        page = await (await r._get_browser()).new_page(viewport={"width": SIZE, "height": SIZE})
-        await page.set_content('<style>*{margin:0}svg{display:block}</style><body></body>')
-        total = round(FPS * SECONDS)
-        for name, draw in STICKERS.items():
-            frames = []
-            for i in range(total):
-                await page.evaluate("s => { document.body.innerHTML = s }",
-                                    f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="-70 -76 144 144">{draw(i / total)}</svg>')
-                frames.append(Image.open(io.BytesIO(await page.screenshot(omit_background=True))).convert("RGBA"))
-            f = folder / f"sticker-{name}.webp"
-            frames[0].save(f, save_all=True, append_images=frames[1:], duration=round(1000 / FPS), loop=0, quality=80, method=4)
-            if f.stat().st_size > MAX_BYTES:
-                raise RuntimeError(f"{f.name} has {f.stat().st_size // 1000} KB; WhatsApp accepts {MAX_BYTES // 1000}")
-            done.append(f)
+        browser = await r._get_browser()
+        recorded = await asyncio.gather(*(_record(browser, s) for s in STICKERS.values()))
     finally:
         await r.close()
+    done = []
+    for name, frames in zip(STICKERS, recorded):
+        f = folder / f"sticker-{name}.webp"
+        frames[0].save(f, save_all=True, append_images=frames[1:], duration=round(1000 / FPS), loop=0, lossless=True, method=4)
+        if f.stat().st_size > MAX_BYTES:
+            raise RuntimeError(f"{f.name} has {f.stat().st_size // 1000} KB; WhatsApp accepts {MAX_BYTES // 1000}")
+        done.append(f)
     return done

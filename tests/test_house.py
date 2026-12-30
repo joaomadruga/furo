@@ -28,6 +28,8 @@ ISSUE = f"""# 28/12/2026
 
 {BODY}
 
+![](https://img/second.png)
+
 ### Um subtítulo
 
 O fim da primeira.
@@ -77,6 +79,13 @@ async def test_portuguese_reads_the_news_once_for_everybody(cfg):
         await n.front_page(["x"], TODAY)
         assert len(hits) == 2 and "O fim da primeira." in await n.read(hits[0].url)
     assert len(asked) == 3 and not any("query" in b for b in asked)
+
+
+async def test_each_story_of_an_issue_has_its_own_picture(cfg):
+    """The share picture is the one of the whole issue."""
+    n = web(cfg, [], {U: {"markdown": ISSUE, "metadata": {"ogImage": "https://img/issue.png"}}})
+    pages = [await n.page(f"{U}{x}") for x in ("#os-eua-vao-atacar-cuba", "#o-cancer-que-da-para-ver", "")]
+    assert [p.photo for p in pages] == ["https://img/x.png", "", ""]
 
 
 async def test_english_searches_morning_brew(cfg):
