@@ -4,7 +4,7 @@ The short version, with pictures, is in the [README](../README.md).
 
 A personal newspaper boy that lives on WhatsApp. It brings the day's news, checks what you forward, and comes back when a story has an answer. It speaks English by default and Brazilian Portuguese with one tap.
 
-Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas). It runs on a Sprite and uses the Firecrawl and Pinecone connectors.
+Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas). It runs on a Sprite and uses the Firecrawl, Pinecone and Deepgram connectors.
 
 ## What it does
 
@@ -53,7 +53,7 @@ All prompts are in `nino/agents/prompts.py`.
 
 **The images.** Every picture uses one of the designs in `nino/render/ready_made.py`, opened without network or JavaScript and measured: size, contrast, cuts and overlaps. News covers and the answer of the headline game show the photo of the story's own page (in an issue of the news, the picture inside that story), and the Writer looks at it first. Without a photo, the Writer proposes three objects and draws them in SVG. Code cleans and measures each one, a second look says what a stranger would see in it, and the best is used. When none is good, Peek takes the place. Heavy news without a photo has only words. `STORY_PHOTOS=false` turns the photos off.
 
-**The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU, with a cast for each language. Every episode says that the voices are AI. A recording is reused when another reader asks for the same story.
+**The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/deepgram.py` records it with Deepgram's Flux TTS, with a cast for each language. With `SPEECH_PROVIDER=original`, `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU. Every episode says that the voices are AI. A recording is reused when another reader asks for the same story.
 
 **The welcome.** The Host extracts interests from the introduction. Readers can skip the game or wait 60 seconds for the edition. Two hours later, nino asks about a story they opened. It offers fact-checking 23 hours after the last reply if they have not already used it. The pictures are ready-made; after editing `nino/render/onboarding.py`, run `uv run nino render-onboarding`.
 
@@ -74,8 +74,8 @@ You need [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync
 uv run playwright install chromium
-uv run nino get-voice     # the podcast voices, 350 MB
-cp .env.example .env      # fill in OPENAI_API_KEY and FIRECRAWL_API_KEY
+uv run nino get-voice     # only for SPEECH_PROVIDER=original: the podcast voices, 350 MB
+cp .env.example .env      # fill in OPENAI_API_KEY, FIRECRAWL_API_KEY and DEEPGRAM_API_KEY
 uv run nino doctor
 uv run nino simulate      # talk in the terminal, without WhatsApp
 uv run pytest
@@ -100,7 +100,7 @@ To test the carousel alone, run `nino test-carousel 5583999990000` on the server
 You need `fly` installed (`brew install flyctl`) and logged in (`fly auth login`).
 
 1. Run `deploy/sprite.sh YOUR_ORG nino`. It creates the Sprite, installs nino, sets `PUBLIC_URL` to the Sprite's URL and starts the server. Run it again to update: the data stays.
-2. In the Fly.io dashboard, under **Connectors**, connect **Firecrawl** and allow it for this Sprite. Do the same with **Pinecone** for the groups. The script never sends `FIRECRAWL_API_KEY` or `PINECONE_API_KEY`: the connectors keep the keys off the machine. Then run the script again; `ok firecrawl` means it works.
+2. In the Fly.io dashboard, under **Connectors**, connect **Firecrawl** and allow it for this Sprite. Do the same with **Deepgram** for the voice notes and podcasts, and with **Pinecone** for the groups. The script never sends `FIRECRAWL_API_KEY`, `DEEPGRAM_API_KEY` or `PINECONE_API_KEY`: the connectors keep the keys off the machine. Then run the script again; `ok firecrawl` and `ok deepgram` mean they are connected.
 3. Register the webhook with the command the script prints.
 
 **Automatic deploys.** `.github/workflows/deploy.yml` runs the tests and deploys on every push to `main` that changes the server. It needs one GitHub secret, `SPRITE_TOKEN`. The other keys never go to GitHub: they stay in the Sprite's `.env`. After changing your local `.env`, run the script yourself.
@@ -128,7 +128,7 @@ npm run dev
 
 On Vercel, set the root directory to `web` and fill in `NINO_API_URL` (the Sprite's URL), `SITE_SECRET` and `WHATSAPP_NUMBER`. The landing page is `/` (see below). With `TEMPLATE_WELCOME` (see Templates), it also offers that nino writes first. Then set `SITE_URL`, the same `SITE_SECRET` and `WHATSAPP_NUMBER` in the server's `.env` and deploy it again.
 
-**The landing page.** It is in English at `/` and in Portuguese at `/pt`, and a button changes the words in place. The texts, the three stories and their photo credits are in `web/lib/landing.ts`. Each reader starts in the language they used on the site. People leave their number and say aloud what they want to follow. `nino/transcribe.py` turns the voice note into text with the models in `TRANSCRIBE_MODELS`, in order: `whisper-1` closes on 26 February 2027, and `gpt-transcribe` then answers in its place. The audio is not kept. `nino/leads.py` saves the number and the text in the database for good; each one is used once, and “Não fui eu” erases it. nino's own number comes from `WHATSAPP_NUMBER` on the server, so changing it there changes the site; the one on Vercel is only a fallback. The button opens WhatsApp with a message that carries a hidden code, made of characters with no width, because WhatsApp only passes on the text of a link. When that message arrives, the code finds the text, even if the number is not the one typed on the site. If the code is lost, the number is used. nino then skips the first questions, and the Host reads what was said on the site as part of the conversation.
+**The landing page.** It is in English at `/` and in Portuguese at `/pt`, and a button changes the words in place. The texts, the three stories and their photo credits are in `web/lib/landing.ts`. Each reader starts in the language they used on the site. People leave their number and say aloud what they want to follow. `nino/deepgram.py` turns the voice note into text with Deepgram's Nova-3. With `SPEECH_PROVIDER=original`, `nino/transcribe.py` does it with OpenAI and the models in `TRANSCRIBE_MODELS`, in order (the privacy line in `web/lib/landing.ts` names who does it, so change it too): `whisper-1` closes on 26 February 2027, and `gpt-transcribe` then answers in its place. The audio is not kept. `nino/leads.py` saves the number and the text in the database for good; each one is used once, and “Não fui eu” erases it. nino's own number comes from `WHATSAPP_NUMBER` on the server, so changing it there changes the site; the one on Vercel is only a fallback. The button opens WhatsApp with a message that carries a hidden code, made of characters with no width, because WhatsApp only passes on the text of a link. When that message arrives, the code finds the text, even if the number is not the one typed on the site. If the code is lost, the number is used. nino then skips the first questions, and the Host reads what was said on the site as part of the conversation.
 
 Opening a link does not reopen WhatsApp's 24-hour window. That is why the edition ends with a question answered in one tap.
 

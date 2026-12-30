@@ -23,8 +23,8 @@ COPYFILE_DISABLE=1 tar czf - --exclude __pycache__ --exclude .DS_Store --exclude
   fly sprites exec "${on[@]}" --stdin -- sh -c 'mkdir -p "$HOME/furo" && cd "$HOME/furo" && rm -rf furo nino && tar xzf -'
 
 if [ -f .env ]; then
-  echo "── settings (PUBLIC_URL is the Sprite's; Firecrawl and Pinecone go through connectors, so their keys stay here)"
-  { grep -vE '^(PUBLIC_URL|FIRECRAWL_API_KEY|FIRECRAWL_BASE_URL|PINECONE_API_KEY)=' .env; echo "PUBLIC_URL=$url"; } |
+  echo "── settings (PUBLIC_URL is the Sprite's; Firecrawl, Pinecone and Deepgram go through connectors, so their keys stay here)"
+  { grep -vE '^(PUBLIC_URL|FIRECRAWL_API_KEY|FIRECRAWL_BASE_URL|PINECONE_API_KEY|DEEPGRAM_API_KEY|DEEPGRAM_BASE_URL)=' .env; echo "PUBLIC_URL=$url"; } |
     fly sprites exec "${on[@]}" --stdin -- sh -c 'umask 077; cat > "$HOME/furo/.env"'
 fi
 

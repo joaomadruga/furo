@@ -5,7 +5,7 @@
 <p align="center">
   <b><a href="https://ninonews.vercel.app">Meet nino</a></b> ·
   <a href="#it-lives-on-a-sprite">The Sprite</a> ·
-  <a href="#two-keys-that-never-get-in">The connectors</a> ·
+  <a href="#three-keys-that-never-get-in">The connectors</a> ·
   <a href="#run-it">Run it</a> ·
   <a href="docs/guide.md">Full guide</a>
 </p>
@@ -33,19 +33,20 @@ A newspaper boy works in short bursts and has to remember everyone on the route.
 | **Automations** | Wake up for the morning edition and for [open fact-checks](nino/flows/fact_check.py) |
 | **A disk that stays** | Keep each reader's memory, the queue and the voices. Jobs cut by a restart [run again](nino/db.py) |
 | **`keep-awake`** | Finish long jobs: [up to 45 minutes](nino/flows/core.py) for a podcast |
-| **A whole Linux computer** | Draw every card in [Chromium](nino/render/engine.py) and record podcasts [on the CPU](nino/voice.py), with no GPU or voice API |
+| **A whole Linux computer** | Draw every card in [Chromium](nino/render/engine.py) and join each podcast into [one MP3](nino/flows/podcast.py) |
 | **Services** | Run the agent and the [WhatsApp groups bridge](bridge/README.md) side by side, restarted if they fall |
 
 One [script](deploy/sprite.sh) sets it all up. After that, every push to `main` that changes the agent is [tested and deployed](.github/workflows/deploy.yml).
 
-## Two keys that never get in
+## Three keys that never get in
 
-nino reads web pages and forwarded messages from strangers all day, which is where prompt injection comes from. The Firecrawl and Pinecone keys stay out of its reach.
+nino reads web pages and forwarded messages from strangers all day, which is where prompt injection comes from. The Firecrawl, Pinecone and Deepgram keys stay out of its reach.
 
 <img src="docs/readme/connectors.svg" width="100%" alt="nino calls Firecrawl and Pinecone through Sprites connectors. The key is added outside the Sprite, so a page that asks for it gets nothing.">
 
 - **Firecrawl** finds the news and reads each page, for editions and fact-checks.
 - **Pinecone** finds readers with a shared interest, so nino can invite them to a group. It gets interests, never a phone number or a message.
+- **Deepgram** turns voice notes into text and [speaks the podcasts](nino/deepgram.py). `SPEECH_PROVIDER=original` goes back to Whisper and Kokoro, which runs on the CPU.
 
 nino [finds its connectors by itself](nino/config.py) with `sprite-env connectors find`. The same code runs on a laptop with ordinary keys.
 
@@ -57,11 +58,11 @@ Eight agents, each with one job: **nino** talks, the **Host** welcomes, the **Re
 
 ## Run it
 
-**On your laptop**, talking to nino in the terminal. You need [uv](https://docs.astral.sh/uv/), an OpenAI key and a Firecrawl key.
+**On your laptop**, talking to nino in the terminal. You need [uv](https://docs.astral.sh/uv/), an OpenAI key, a Firecrawl key and a Deepgram key.
 
 ```bash
 uv sync && uv run playwright install chromium
-cp .env.example .env     # OPENAI_API_KEY and FIRECRAWL_API_KEY
+cp .env.example .env     # OPENAI_API_KEY, FIRECRAWL_API_KEY and DEEPGRAM_API_KEY
 uv run nino simulate
 ```
 
@@ -72,7 +73,7 @@ fly auth login
 deploy/sprite.sh YOUR_ORG nino
 ```
 
-Then connect Firecrawl and Pinecone under **Connectors** in the Fly.io dashboard and run the script again. WhatsApp, templates, costs and the site are in the [full guide](docs/guide.md).
+Then connect Firecrawl, Pinecone and Deepgram under **Connectors** in the Fly.io dashboard and run the script again. WhatsApp, templates, costs and the site are in the [full guide](docs/guide.md).
 
 ---
 

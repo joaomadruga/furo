@@ -16,6 +16,7 @@ from . import costs, site
 from .community import Community
 from .config import Config, config
 from .db import Database
+from .deepgram import DeepgramEars, DeepgramVoice
 from .flows import group
 from .flows.core import Core, work
 from .llm import OpenAI
@@ -40,7 +41,11 @@ async def assemble(cfg: Config, *, llm=None, web=None, whatsapp=None, voice=None
         await store.setup()
         try:
             db = Database(cfg.db)
-            yield Core(cfg, db, Memory(store), llm or OpenAI(cfg, costs.save_to(db)), web or News(cfg, http), whatsapp or WhatsApp(cfg, http), render, voice or Kokoro(cfg.voice_dir), groups or Groups(cfg, http), Community(cfg, http), ears or Whisper(cfg, http))
+            if cfg.speech_provider == "deepgram":
+                ears, voice = ears or DeepgramEars(cfg, http), voice or DeepgramVoice(cfg, http)
+            else:
+                ears, voice = ears or Whisper(cfg, http), voice or Kokoro(cfg.voice_dir)
+            yield Core(cfg, db, Memory(store), llm or OpenAI(cfg, costs.save_to(db)), web or News(cfg, http), whatsapp or WhatsApp(cfg, http), render, voice, groups or Groups(cfg, http), Community(cfg, http), ears)
         finally:
             await render.close()
 

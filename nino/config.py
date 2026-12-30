@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from functools import cached_property, lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -21,7 +22,11 @@ class Config(BaseSettings):
     writer_effort: str = "medium"
     agent_effort: str = "low"
     checker_effort: str = "medium"
-    # Voice notes recorded on the site, first choice first. OpenAI turns whisper-1 off on 26 February 2027
+    # Who hears the voice notes and speaks the podcasts. original = Whisper and Kokoro
+    speech_provider: Literal["deepgram", "original"] = "deepgram"
+    deepgram_api_key: str = ""
+    deepgram_base_url: str = ""
+    # Only for the original provider. Voice notes recorded on the site, first choice first. OpenAI turns whisper-1 off on 26 February 2027
     transcribe_models: str = "whisper-1,gpt-transcribe"
     daily_voice_notes: int = 300
 
@@ -90,10 +95,10 @@ class Config(BaseSettings):
         base = getattr(self, f"{name}_base_url")
         if not base and not key:
             base = _connector(name) or ""
-        default = {"openai": "https://api.openai.com/v1", "firecrawl": "https://api.firecrawl.dev", "pinecone": "https://api.pinecone.io"}[name]
+        default = {"openai": "https://api.openai.com/v1", "firecrawl": "https://api.firecrawl.dev", "deepgram": "https://api.deepgram.com", "pinecone": "https://api.pinecone.io"}[name]
         if not base and not key:
             raise RuntimeError(f"No access to {name}: set {name.upper()}_API_KEY or connect the connector on the Sprite.")
-        return (base or default).rstrip("/"), ({"Authorization": f"Bearer {key}"} if key else {})
+        return (base or default).rstrip("/"), ({"Authorization": f"{'Token' if name == 'deepgram' else 'Bearer'} {key}"} if key else {})
 
 
 @lru_cache

@@ -32,7 +32,7 @@ async def _doctor() -> int:
         ok &= good
         print(f"{'ok   ' if good else 'MISS '} {name}{'' if good else ' → ' + hint}")
 
-    for s in ("openai", "firecrawl"):
+    for s in ("openai", "firecrawl", *(["deepgram"] if c.speech_provider == "deepgram" else [])):
         try:
             c.service(s)
             line(s, True)
@@ -48,8 +48,10 @@ async def _doctor() -> int:
     line("WHATSAPP_NUMBER", bool(c.whatsapp_number), "without it the page has no way back to WhatsApp")
     if not c.template_welcome:
         print("info  TEMPLATE_WELCOME is empty: who leaves a number on the site is asked to write first")
-    from . import voice
-    line("voice", voice.installed(c.voice_dir), "run `nino get-voice`, or the podcasts will not be recorded")
+    print(f"info  speech: {c.speech_provider}")
+    if c.speech_provider == "original":
+        from . import voice
+        line("voice", voice.installed(c.voice_dir), "run `nino get-voice`, or the podcasts will not be recorded")
     from .render import Renderer, ready_made
     r = Renderer()
     try:
