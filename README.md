@@ -1,9 +1,9 @@
 <p align="center">
-  <a href="https://web-wine-ten-67.vercel.app"><img src="docs/readme/banner.svg" width="100%" alt="nino. News that talks back. A personal newspaper boy on WhatsApp that lives on a Fly.io Sprite."></a>
+  <a href="https://ninonews.vercel.app"><img src="docs/readme/banner.svg" width="100%" alt="nino. News that talks back. A personal newspaper boy on WhatsApp that lives on a Fly.io Sprite."></a>
 </p>
 
 <p align="center">
-  <b><a href="https://web-wine-ten-67.vercel.app">Meet nino</a></b> ·
+  <b><a href="https://ninonews.vercel.app">Meet nino</a></b> ·
   <a href="#it-lives-on-a-sprite">The Sprite</a> ·
   <a href="#two-keys-that-never-get-in">The connectors</a> ·
   <a href="#run-it">Run it</a> ·
