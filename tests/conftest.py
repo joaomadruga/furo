@@ -76,10 +76,10 @@ class FakeLLM:
             if self.artworks:
                 return self.artworks.pop(0)
             raise RuntimeError("no artwork: use the ready-made one")
+        if kind is S.ReadingQuestion:
+            return S.ReadingQuestion(question="o que você achou das caçadas em grupo?")
         if kind is S.HostTurn:
-            if "[tapped “Espaço”]" in user or "questions_left: 0" in user:
-                return S.HostTurn(reason="", interests=["espaço"], avoid=[], next="finish", message="Espaço, anotado.", options=[])
-            return S.HostTurn(reason="", interests=[], avoid=[], next="ask", message="O que te puxa mais?", options=["Espaço", "Bichos"])
+            return S.HostTurn(reason="", interests=["espaço"], avoid=[], next="finish")
         if kind is S.NewsPlan:
             return S.NewsPlan(beats=["o anúncio", "como funciona", "o que vem"])
         if kind is S.DebatePlan:

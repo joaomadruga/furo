@@ -122,6 +122,12 @@ class WhatsApp:
         """WebP, 512×512, up to 500 KB when animated. It takes no caption."""
         return await self._post({**self._to(phone), "type": "sticker", "sticker": {"link": url}})
 
+    async def topic_list(self, phone: str, text: str, button: str, topics: list[tuple[str, str]]) -> dict:
+        rows = [{"id": key, "title": title} for key, title in topics]
+        interactive = {"type": "list", "body": {"text": text},
+                       "action": {"button": button, "sections": [{"rows": rows}]}}
+        return await self._post({**self._to(phone), "type": "interactive", "interactive": interactive})
+
     async def buttons(self, phone: str, text: str, bs: list[tuple[str, str]], image: str | None = None) -> dict:
         i: dict = {"type": "button", "body": {"text": text[:1024]}, "action": {"buttons": _buttons(bs[:3])}}
         if image:

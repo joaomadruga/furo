@@ -133,7 +133,7 @@ class Database:
     # readers
     def reader(self, phone: str, name: str | None = None) -> tuple[dict, bool]:
         new = self.run("INSERT OR IGNORE INTO readers(phone,id,name,created,language) VALUES(?,?,?,?,?)",
-                          phone, new_id(), name, iso(now()), language.DEFAULT).rowcount == 1
+                          phone, new_id(), name, iso(now()), language.initial(phone)).rowcount == 1
         return self.one("SELECT * FROM readers WHERE phone=?", phone), new  # type: ignore[return-value]
 
     def by_id(self, reader: str) -> dict | None:

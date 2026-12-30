@@ -10,8 +10,7 @@ class Host:
     def __init__(self, llm: LLM):
         self.llm = llm
 
-    async def turn(self, profile: str, conversation: list[dict], questions_left: int) -> HostTurn:
-        lines = "\n".join(f"{m['role']}: {m['text'][:800]}" for m in conversation)
+    async def turn(self, profile: str, text: str) -> HostTurn:
         return await self.llm.structured(
             "agent", prompts.HOST,
-            f"questions_left: {questions_left}\n<profile>\n{profile}\n</profile>\n<conversation>\n{lines}\n</conversation>", HostTurn, 700)
+            f"<profile>{profile}</profile>\n<message>{text[:6000]}</message>", HostTurn, 500)

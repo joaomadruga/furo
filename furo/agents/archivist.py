@@ -13,7 +13,7 @@ class Archivist:
         self.llm, self.memory, self.db = llm, memory, db
 
     async def archive(self, reader: str) -> None:
-        conversation = self.db.conversation(reader, 8)
+        conversation = [m for m in self.db.conversation(reader, 8) if not m["text"].startswith("[forwarded]")]
         if not any(m["role"] == "reader" for m in conversation):
             return
         stored = await self.memory.files(reader)

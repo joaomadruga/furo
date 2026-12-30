@@ -1,30 +1,25 @@
-"""The first minutes with a new reader: play first, choose a subject, then the first edition.
-
-  start (with a button to change the language) → demo game → subject cards → the Host narrows it (at most MAX_QUESTIONS) → done
-
-`readers.onboarding_status` decides who talks to the reader. While it is 'pending', every message comes here, for as long as
-it takes; only `_finish` sets it to 'done'. The `onboarding` table keeps the step inside the welcome.
-
-The pictures are made ahead of time (`furo render-onboarding`), so the first steps answer at once and cost nothing.
-Code owns the steps; the Host only decides what to say and where to go next.
-"""
+"""One introduction, one preference question and two one-time follow-ups."""
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import shutil
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, language
+from .. import interest, language, links
+from ..agents import prompts
 from ..db import iso, now
 from ..language import tr
 from ..memory import EMPTY_PROFILE
 from ..render import onboarding as art
+from ..schemas import ReadingQuestion
 from ..whatsapp import Incoming
 
 if TYPE_CHECKING:
@@ -32,26 +27,22 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-MAX_QUESTIONS = 2
-PAUSE = 1.5  # seconds between two messages: WhatsApp may swap messages sent together
-
-# (English, Portuguese)
-HELLO = ("Hi, I'm *furo*, your news kid on WhatsApp. I bring you the news every day and check whatever people send you.\n\nGuess this one:",
-         "Oi, eu sou o *furo*, seu jornaleiro no WhatsApp. Trago notícia todo dia e apuro o que te mandarem.\n\nAdivinha essa:")
-DEMO = ("What do octopuses do to fish? One word is missing, and the story is real.", "O que os polvos dão em peixes? A notícia é real.")
-DEMO_OPTIONS = (["race", "punch", "hug"], ["carona", "socos", "abraços"])  # same order in both: the button only carries the index
-DEMO_ANSWER = 1
-DEMO_LINK = "https://www.livescience.com/amp/octopuses-punch-fish.html"
-DEMO_FACT = ("Researchers filmed the punches in the Red Sea.", "Pesquisadores filmaram os socos no Mar Vermelho.")
-SUBJECTS = ("What do you want to read about? Tap a card or write it.", "Que assunto você quer receber? Toque em um cartão ou escreva.")
-BACK = ("Back to you: what do you want to read about?", "Voltando: que assunto você quer receber?")
-ASK = ("What do you want to see more of?", "O que você quer ver mais?")
-FINISH = ("Got it, I know where to start.", "Fechado, já sei por onde começar.")
-BAKING = ("Your first edition comes out in a few minutes.", "Sua primeira edição sai em uns minutos.")
-CHECKS = ("Got something suspicious? Forward it and I will check it.",
-          "Recebeu algo estranho? Me encaminhe que eu apuro.")
-SWITCHED = ("Done. From now on, everything in English.", "Pronto. Daqui em diante, tudo em português.")
-NOTED = ("Noted: {}. It counts from the next edition.", "Anotado: {}. Vale a partir da próxima edição.")
+PAUSE = 1.5
+HELLO = ("hi, i'm furo. get the news early and dive deeper into what matters to you.",
+         "oi, eu sou o furo. te ajudo a ficar por dentro cedo e ir mais fundo no que te interessa.")
+ASK = ("tell me a little about yourself and the news you like to follow. type, send a voice note or pick a topic.",
+       "me conta um pouco de você e das notícias que gosta de acompanhar. pode escrever, mandar um áudio ou escolher um tema.")
+PICK = ("Pick a topic", "Escolher tema")
+TOPICS = {"politics": ("Politics", "Política"), "economy": ("Economy", "Economia"), "science": ("Science", "Ciência"),
+          "ai": ("AI", "IA"), "tech": ("Technology", "Tecnologia")}
+BAKING = ("i'll be back with your news shortly.", "já já te chamo com as notícias.")
+CHECKS = ("oh, i forgot to mention… forward a message, screenshot or voice note and i'll check it for you.",
+          "ah, esqueci de te falar… se quiser checar algo, pode me encaminhar uma mensagem, um print ou um áudio.")
+SWITCHED = ("from now on, everything in english.", "pronto. daqui em diante, tudo em português.")
+NOTED = ("got it. i'll look for news about {}.", "ahh, entendi. vou buscar notícias sobre {}.")
+GENERAL = ("i'll look for today's top stories.", "vou buscar as principais notícias do dia.")
+OPENED = ("i saw you opened", "vi que você abriu")
+READ = ("i saw you read", "vi que você leu")
 
 
 @lru_cache(maxsize=8)
@@ -88,10 +79,6 @@ def _row(n: "Core", reader: str) -> dict | None:
     return n.db.one("SELECT * FROM onboarding WHERE reader=?", reader)
 
 
-def _go(n: "Core", reader: str, step: str) -> None:
-    n.db.run("UPDATE onboarding SET step=? WHERE reader=?", step, reader)
-
-
 def pending(n: "Core", reader: str) -> bool:
     r = n.db.by_id(reader)
     return bool(r and r["onboarding_status"] == "pending")
@@ -107,143 +94,133 @@ async def start(n: "Core", reader: dict) -> None:
     await n.whatsapp.buttons(reader["phone"], tr(*HELLO), [_language_button()], image)
     n.db.say(reader["id"], "furo", tr(*HELLO))
     await asyncio.sleep(PAUSE)
-    await _ask_demo(n, reader)
-    n.db.run("INSERT OR IGNORE INTO onboarding(reader,step,started) VALUES(?,?,?)", reader["id"], "demo", iso(now()))
+    await _subjects(n, reader)
+    n.db.run("INSERT OR IGNORE INTO onboarding(reader,step,started) VALUES(?,?,?)", reader["id"], "topics", iso(now()))
 
 
 def _language_button() -> tuple[str, str]:
-    """Offers the other language, written in that language."""
     return f"lang:{language.other()}", language.LABELS[language.other()]
 
 
-async def _ask_demo(n: "Core", reader: dict) -> None:
-    options = tr(*DEMO_OPTIONS)
-    await n.whatsapp.buttons(reader["phone"], tr(*DEMO), [(f"hi:demo:{i}", o) for i, o in enumerate(options)], picture(n, "demo"))
-    n.db.say(reader["id"], "furo", f"{tr(*DEMO)} ({', '.join(options)})")
+async def _subjects(n: "Core", reader: dict) -> None:
+    text = tr(*ASK)
+    rows = [(f"hi:topic:{key}", tr(*label)) for key, label in TOPICS.items()]
+    try:
+        await n.whatsapp.topic_list(reader["phone"], text, tr(*PICK), rows)
+    except httpx.HTTPStatusError:
+        await n.whatsapp.buttons(reader["phone"], text, rows[-3:])
+    n.db.say(reader["id"], "furo", text)
 
 
 async def switch(n: "Core", reader: dict, code: str) -> None:
-    """Changes the setting that every agent obeys, at any time. During the welcome, repeats the current step in the new language."""
     n.db.set_language(reader["id"], code)
     language.use(code)
-    text = tr(*SWITCHED)
-    await n.whatsapp.buttons(reader["phone"], text, [_language_button()])
-    n.db.say(reader["id"], "furo", text)
-    r = _row(n, reader["id"])
-    if not pending(n, reader["id"]) or not r:
-        return
-    await asyncio.sleep(PAUSE)
-    await (_ask_demo if r["step"] == "demo" else _subjects)(n, reader)
+    await n.whatsapp.buttons(reader["phone"], tr(*SWITCHED), [_language_button()])
+    n.db.say(reader["id"], "furo", tr(*SWITCHED))
+    if pending(n, reader["id"]) and _row(n, reader["id"]):
+        await asyncio.sleep(PAUSE)
+        await _subjects(n, reader)
 
 
 async def message(n: "Core", reader: dict, text: str) -> None:
-    """A typed message, already stored in the conversation."""
-    r = _row(n, reader["id"])
-    if not r:
+    id_ = reader["id"]
+    if waiting(n, id_):
         return await start(n, reader)
-    answer = text.strip().casefold().rstrip(".!?")
-    if r["step"] == "demo" and answer in tr(*DEMO_OPTIONS):
-        return await _demo(n, reader, tr(*DEMO_OPTIONS).index(answer))
-    await _host(n, reader)
+    try:
+        turn = await n.host.turn(await n.memory.read(id_, "/profile.md") or EMPTY_PROFILE, text)
+    except Exception:
+        log.exception("could not extract onboarding interests")
+        return await _finish(n, reader, [])
+    if turn.next == "handoff":
+        await n.converse(reader)
+        if not turn.interests:
+            return
+    for subject in turn.avoid:
+        await n.memory.note_avoid(id_, subject)
+        interest.prefer(n.db, id_, subject, "avoid")
+    await _finish(n, reader, turn.interests, archive=turn.next != "handoff")
 
 
 async def button(n: "Core", reader: dict, e: Incoming) -> None:
-    _, kind, value = (e.button.split(":", 2) + ["", ""])[:3]
-    r = _row(n, reader["id"])
-    if kind == "no":  # someone typed this number on the site by mistake
-        n.db.run("UPDATE readers SET active=0 WHERE id=?", reader["id"])
-        return await n.tell(reader, tr("Sorry about that. I will not send anything else.", "Desculpe o engano. Não mando mais nada."))
-    if kind == "start":
-        return await (start(n, reader) if waiting(n, reader["id"]) else n.tell(reader, tr("We already started. Tell me in a message what you want.", "Já começamos. Me diga por texto o que você quer.")))
-    if kind == "demo" and value.isdigit():
-        if not r or r["step"] != "demo":
-            return await n.tell(reader, tr("You already answered that one. The first answer counts.", "Essa você já respondeu. Vale a primeira."))
-        return await _demo(n, reader, int(value))
-    if kind == "topic" and value in art.TOPICS:
-        subject = tr(*art.TOPICS[value].subject)
-        await n.memory.note_interest(reader["id"], subject)
-        if not pending(n, reader["id"]):
-            return await n.tell(reader, tr(*NOTED).format(subject))
-    elif not pending(n, reader["id"]):
-        # an old answer to the Host's question: the title still says what they want
-        await n.memory.note_interest(reader["id"], e.text)
-        return await n.tell(reader, tr(*NOTED).format(e.text))
-    await _host(n, reader)
-
-
-async def _demo(n: "Core", reader: dict, choice: int) -> None:
-    await _sticker(n, reader, "correct" if choice == DEMO_ANSWER else "wrong")
-    caption = (tr("Spot on.", "Na mosca.") if choice == DEMO_ANSWER else tr("Not this time. It was *punch*.", "Não foi dessa vez. Era *socos*.")) + f" {tr(*DEMO_FACT)}"
-    await n.show(reader, caption, [(DEMO_LINK, "")], picture(n, "demo-reveal"))
-    _go(n, reader["id"], "topics")  # from here on a retry must not play the game again
-    await asyncio.sleep(PAUSE)
-    await _subjects(n, reader)
-
-
-async def _subjects(n: "Core", reader: dict) -> None:
-    cards = [{"image": picture(n, f"topic-{k}"), "id": f"hi:topic:{k}", "button": t.button} for k, t in art.TOPICS.items()]
-    try:
-        await n.whatsapp.carousel(reader["phone"], tr(*SUBJECTS), cards)
-    except httpx.HTTPStatusError as ex:
-        log.warning("subject carousel refused (%s): sending buttons", ex.response.status_code)
-        await n.whatsapp.buttons(reader["phone"], tr(*SUBJECTS), [(c["id"], c["button"]) for c in cards[:3]], picture(n, "question"))
-    n.db.say(reader["id"], "furo", tr(*SUBJECTS))
-    _go(n, reader["id"], "topics")
-
-
-async def _host(n: "Core", reader: dict) -> None:
     id_ = reader["id"]
-    r = _row(n, id_)
-    left = MAX_QUESTIONS - r["questions"] if r else 0
-    try:
-        t = await n.host.turn(await n.memory.read(id_, "/profile.md") or EMPTY_PROFILE, n.db.conversation(id_, 10), left)
-    except Exception as ex:  # a new reader never gets stuck because the model failed
-        log.warning("host failed: %s", type(ex).__name__)
-        return await _finish(n, reader, tr(*FINISH))
-    for s in t.interests:
-        await n.memory.note_interest(id_, s)
-        interest.prefer(n.db, id_, s, "more")
-    for s in t.avoid:
-        await n.memory.note_avoid(id_, s)
-        interest.prefer(n.db, id_, s, "avoid")
-    if t.next == "handoff":
-        await n.converse(reader)  # Furo answers this one message; the reader stays in onboarding
-        if t.interests or left <= 0:
-            return await _finish(n, reader, tr(*FINISH))
-        try:
-            await _ask(n, reader, t.message.strip() or tr(*BACK), t.options)
-        except httpx.HTTPError as ex:  # already answered: a retry would answer twice
-            log.warning("could not resume the welcome: %s", type(ex).__name__)
+    if e.button == "hi:no":
+        n.db.run("UPDATE readers SET active=0 WHERE id=?", id_)
+        return await n.tell(reader, tr("i won't send anything else.", "não mando mais nada."))
+    if e.button == "hi:start":
+        if waiting(n, id_):
+            await start(n, reader)
         return
-    if t.next in ("ask", "show_topics") and left <= 0:
-        return await _finish(n, reader, tr(*FINISH))
-    if t.next == "show_topics":
-        await _subjects(n, reader)
-    elif t.next == "ask":
-        await _ask(n, reader, t.message.strip() or tr(*ASK), t.options)
+    parts = e.button.split(":", 2)
+    if len(parts) != 3:
+        return
+    _, kind, value = parts
+    if kind == "demo":  # A card from the previous welcome.
+        if pending(n, id_):
+            await _subjects(n, reader)
+        return
+    if kind == "topic" and value in TOPICS:
+        subject = tr(*TOPICS[value])
+    elif kind == "topic" and value in art.TOPICS:
+        subject = tr(*art.TOPICS[value].subject)
+    elif kind == "pick":
+        subject = e.text
     else:
-        return await _finish(n, reader, t.message.strip() or tr(*FINISH))
-    n.db.run("UPDATE onboarding SET questions=questions+1 WHERE reader=?", id_)
+        return
+    await _finish(n, reader, [subject])
 
 
-async def _ask(n: "Core", reader: dict, text: str, options: list[str]) -> None:
-    if len(options) >= 2:
-        await n.whatsapp.buttons(reader["phone"], text, [(f"hi:pick:{i}", o) for i, o in enumerate(options)], picture(n, "question"))
-    else:
-        await n.whatsapp.image(reader["phone"], picture(n, "question"), text)
-    n.db.say(reader["id"], "furo", text + (f" ({', '.join(options)})" if options else ""))
-    _go(n, reader["id"], "host")
+async def _finish(n: "Core", reader: dict, subjects: list[str], *, archive: bool = False) -> None:
+    id_ = reader["id"]
+    for subject in subjects:
+        await n.memory.note_interest(id_, subject)
+        interest.prefer(n.db, id_, subject, "more")
+    names = tr(" and ", " e ").join(links.extract(s)[0].lower() for s in subjects)
+    text = tr(*NOTED).format(names) if names else tr(*GENERAL)
+    if not pending(n, id_):
+        return await n.tell(reader, text)
+    await n.tell(reader, f"{text} {tr(*BAKING)}")
+    if archive:
+        try:
+            await n.archivist.archive(id_)
+        except Exception:
+            log.exception("could not save the introduction")
+    with n.db.transaction():
+        n.db.run("UPDATE onboarding SET step='preparing' WHERE reader=?", id_)
+        n.db.run("UPDATE readers SET onboarding_status='done' WHERE id=?", id_)
+        n.request_edition(id_)
+        schedule_checks(n, id_)
 
 
-async def _finish(n: "Core", reader: dict, text: str) -> None:
-    caption = f"{text}\n\n{tr(*BAKING)}"
-    await n.whatsapp.image(reader["phone"], picture(n, "ready"), caption)
-    n.db.say(reader["id"], "furo", caption)
-    n.request_edition(reader["id"])
-    n.db.run("UPDATE readers SET onboarding_status='done' WHERE id=?", reader["id"])
-    await asyncio.sleep(PAUSE)
-    try:
-        await n.whatsapp.image(reader["phone"], picture(n, "checks"), tr(*CHECKS))
-        n.db.say(reader["id"], "furo", tr(*CHECKS))
-    except httpx.HTTPError as ex:  # the edition is on its way: a retry here would only repeat messages
-        log.warning("could not send the tip: %s", type(ex).__name__)
+def schedule_checks(n: "Core", reader: str) -> None:
+    last = n.db.by_id(reader)["last_incoming"]
+    due = datetime.fromisoformat(last).replace(tzinfo=timezone.utc) + timedelta(hours=23)
+    n.db.enqueue("welcome_checks", reader, {"last": last}, after=due, dedupe=f"checks:{reader}:{last}")
+
+
+async def follow_up(n: "Core", reader: dict, data: dict) -> None:
+    id_ = reader["id"]
+    if not n.db.window_open(id_):
+        return
+    if "last" in data:
+        if reader["last_incoming"] != data["last"]:
+            return schedule_checks(n, id_)
+        if not n.db.one("SELECT 1 FROM fact_checks WHERE reader=?", id_):
+            await n.tell(reader, tr(*CHECKS))
+        return
+    visit = n.db.one("SELECT s.data,v.finished FROM stories s JOIN visits v ON v.story=s.id "
+                     "WHERE s.reader=? AND s.edition=? AND s.sent IS NOT NULL "
+                     "ORDER BY v.finished DESC,v.active DESC,v.at DESC LIMIT 1", id_, data["edition"])
+    if visit:
+        item = json.loads(visit["data"])
+        action = tr(*(READ if visit["finished"] else OPENED))
+        question = tr("what did you think of the story?", "o que você achou da matéria?")
+        try:
+            detail = await n.llm.structured("agent", prompts.READING_QUESTION,
+                                            f"<story>{json.dumps(item['article'], ensure_ascii=False)}</story>", ReadingQuestion, 180)
+            clean, urls = links.extract(detail.question)
+            if clean and not urls and clean.endswith("?"):
+                question = clean
+        except Exception:
+            log.exception("using the default reading question")
+        if n.db.window_open(id_):
+            await n.tell(reader, f"{action} “{item['headline']}”. {question}")

@@ -275,21 +275,15 @@ class GroupSummary(LLMOutput):
     text: str = Field(description="The closing message, up to 600 characters.")
 
 
+class ReadingQuestion(LLMOutput):
+    question: str = Field(max_length=180)
+
+
 class HostTurn(LLMOutput):
     reason: str = Field(description="One sentence: what the reader just told you, and what is still worth knowing.")
     interests: list[str] = Field(max_length=3, description="Subjects the reader asked for in the last message, in the reader's language, 1 to 5 words each. Usually one; empty if none.")
     avoid: list[str] = Field(max_length=3, description="Subjects the reader said they do not want. Usually empty.")
-    next: Literal["ask", "show_topics", "finish", "handoff"]
-    message: str = Field(description="What the reader sees, up to 220 characters. Empty for show_topics.")
-    options: list[str] = Field(max_length=3, description="For ask and handoff: 2 or 3 tappable answers, up to 20 characters each. Otherwise empty.")
-
-    @field_validator("options")
-    @classmethod
-    def _fit_buttons(cls, v: list[str]) -> list[str]:
-        v = list(dict.fromkeys(x.strip() for x in v if x.strip()))
-        if any(len(x) > 20 for x in v):
-            raise ValueError("each option must have at most 20 characters (WhatsApp button limit)")
-        return v
+    next: Literal["finish", "handoff"]
 
 
 class MemoryUpdate(LLMOutput):

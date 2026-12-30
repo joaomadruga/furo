@@ -89,6 +89,10 @@ class TerminalWhatsApp:
         print(f"\nfuro: {self._img(image) + chr(10) if image else ''}{text}")
         self._options(bs)
 
+    async def topic_list(self, phone, text, button, topics):
+        print(f"\nfuro: {text}\n   [{button}]")
+        self._options(topics)
+
     async def carousel(self, phone, text, cards):
         print(f"\nfuro: {text}")
         for c in cards:

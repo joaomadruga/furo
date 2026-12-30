@@ -23,6 +23,10 @@ COMMANDS = {"english": "en", "in english": "en", "inglês": "en", "ingles": "en"
 _current: ContextVar[str | None] = ContextVar("language", default=None)
 
 
+def initial(phone: str) -> str:
+    return "pt" if phone.startswith("55") else DEFAULT
+
+
 def current() -> str:
     return _current.get() or DEFAULT
 

@@ -48,7 +48,7 @@ async def invite(n: "Core", phone: str) -> Outcome:
     if n.cfg.allowed_phones and not n.cfg.allowed_phones.intersection(spellings):
         return "closed"
     reader = n.db.one("SELECT * FROM readers WHERE phone IN (?,?)", *spellings)
-    language.use(reader["language"] if reader else language.DEFAULT)
+    language.use(reader["language"] if reader else language.initial(phone))
     if reader and not reader["active"]:
         return "write"  # they said it was not them: only they can undo it, by writing
     in_window = bool(reader and n.db.window_open(reader["id"]))

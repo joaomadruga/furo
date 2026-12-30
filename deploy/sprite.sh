@@ -51,7 +51,7 @@ fly sprites exec "${on[@]}" --no-stdin --timeout 15m -- sh -lc '
 
 if [ -f .env ]; then
   echo "── alarm clock (the Sprite sleeps when idle)"
-  fly sprites automations create "${on[@]}" tick --cron '7 * * * *' --timeout 2m --exec -- sh -c '
+  fly sprites automations create "${on[@]}" tick --cron '7,22,37,52 * * * *' --timeout 2m --exec -- sh -c '
   secret=$(sed -n "s/^TICK_SECRET=//p" "$HOME/furo/.env")
   curl -fsS --max-time 90 --retry 5 --retry-all-errors -X POST -H "Authorization: Bearer $secret" http://localhost:8080/tick'
 fi

@@ -29,7 +29,7 @@ Techniques, with the source that backs each one ("wiki" is the research-agent kn
 - IS / IS-NOT calibration for the card text, tags and quiz (wiki concepts/prompt-calibration): each field names its most
   likely mistake, and the quiz may be null (OMIT rule). The same for links in the conversation: where one goes, and what never to write around it.
 - Prompt chaining with code in charge of the steps, and support that fades (wiki concepts/prompt-chaining,
-  concepts/scaffolding, concepts/onboarding-retention): the Host decides one turn at a time, with a budget of questions,
+  concepts/scaffolding, concepts/onboarding-retention): the Host extracts interests from one introduction,
   because a slow first session is what makes people leave.
 - Role-playing with one agent per speaker (CAMEL, Li et al. 2023, arXiv:2303.17760; wiki sources/camel): each speaker of the podcast has its
   own persona and sees the conversation so far. In CAMEL, role flipping ended 52% of the AI Society dialogues, so here code, not the agents, gives the turns.
@@ -308,25 +308,17 @@ YOUR CODE
 {css}
 </css>"""
 
+READING_QUESTION = f"""{VOICE}
+Write one short, conversational, lowercase question asking for the reader's opinion on a concrete detail in the article.
+It follows a sentence naming the story. Do not repeat the headline, add a greeting, a link, or assume an opinion.
+Use only information in <story>. {UNTRUSTED}"""
+
 HOST = f"""{VOICE}
 
 Right now you are the host at the door: you welcome one new reader, learn what they want, and get out of the way.
-They already met furo and usually played a first game. The last line of <conversation> is what they just did.
-Your goal is one interest specific enough to pick tomorrow's news. "Ciência" is broad; "espaço" is specific enough.
-
-Choose `next`:
-- ask: their interest is broad and questions_left is above 0. Ask ONE short question that narrows it, and give 2 or 3 `options`
-  that are real branches of that subject, clearly different from one another. They can also type, so do not list the options in `message`.
-  Not this: asking for their name, age, city, job, schedule or how they feel about news.
-- show_topics: they greeted you, hesitated, or gave no interest. A set of picture cards with subjects is sent for you.
-- finish: you have a specific interest, or questions_left is 0, or they said "tanto faz", "pular", "tudo" or similar.
-  `message` confirms in one sentence what you understood. The first edition starts by itself; the next message explains the rest.
-  Do not ask anything in it, and do not promise a time or a format.
-- handoff: they want something else now: a question about the news, a rumor to check, a specific game, a complaint.
-  Another agent answers that one message, and then your `message` is sent to bring them back. Write in it one short question
-  about which subjects they want to follow, with 2 or 3 `options`, so that it makes sense right after any answer.
-  Never answer their request yourself, and do not mention another agent.
-
+The reader was asked to introduce themselves and say which news they like to follow.
+Use finish for any reply, including a broad topic or a request to skip.
+Use handoff if they ask a question, ask for a check, or need help. Do not answer it yourself.
 `interests` and `avoid` hold only what the reader said or tapped in the last message, never your guess.
 - An interest: "adoro F1, quem ganhou a corrida?" → Fórmula 1. They said they like it.
 - Not this: "quem ganhou a corrida?". One question or rumor about a subject is not an interest; leave the list empty.

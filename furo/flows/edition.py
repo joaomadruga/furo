@@ -1,13 +1,11 @@
-"""The daily edition, which is news: Reporter → Writer → Checker → cards. The order is fixed; no agent chooses the path.
-
-Games are a side dish: made when the reader asks, or accepts the invitation that comes with every GAME_EVERY-th edition."""
+"""Prepare verified stories, optionally play before delivery, then send the edition."""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
 import random
-from datetime import date
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 import httpx
@@ -161,6 +159,8 @@ async def create_fake(n: "Core", reader: str, sources: list[Source], edition: st
     if not r:
         return None
     items, k = r
+    if edition and not items[k]["url"]:
+        return None
     pics, _, a1 = await n.writer.design(
         "One card of a game with three headlines, two true and one false. The label must be impossible to miss, so a screenshot of a single card "
         "is never mistaken for news.", "square", [tr(*ready_made.FAKE), "{{letter}}", "{{headline}}"], ready_made.fake_template(),
@@ -220,13 +220,22 @@ async def send_game(n: "Core", reader: dict, id_: str) -> None:
     else:
         text = tr(*FAKE_TEXT)
         cards = [{"image": n.url(d["images"][i]), "id": f"game:{id_}:{i}", "button": tr(f"{LETTERS[i]} is the fake", f"A falsa é a {LETTERS[i]}")} for i in range(3)]
+        if j["edition"]:
+            text = tr("i found today's top stories. first, a game! *which one is fake?*",
+                      "encontrei as principais notícias do dia. antes, bora jogar? *qual é a notícia falsa?*")
+            for card in cards:
+                card["buttons"] = [(card.pop("id"), card.pop("button")), (f"skip:{id_}", tr("Skip", "Pular"))]
         if n.db.window_open(reader["id"]):
             await n.whatsapp.carousel(phone, text, cards)
         elif n.cfg.template_fake:
             await n.whatsapp.template_carousel(phone, n.cfg.template_fake, [], cards)
         else:
             return n.hold(reader["id"], "game", {"id": id_})
-    n.db.run("UPDATE games SET sent=? WHERE id=?", iso(now()), id_)
+    with n.db.transaction():
+        n.db.run("UPDATE games SET sent=? WHERE id=?", iso(now()), id_)
+        if j["kind"] == "fake" and j["edition"]:
+            n.db.enqueue("release_news", reader["id"], {"edition": j["edition"]},
+                         dedupe=f"release:{j['edition']}", after=now() + timedelta(seconds=60))
     n.db.say(reader["id"], "furo", text + (" " + " / ".join(x["headline"] for x in d["items"]) if j["kind"] == "fake" else ""))
 
 
@@ -310,7 +319,70 @@ async def make(n: "Core", reader: dict, day: str) -> None:
             n.db.run("UPDATE editions SET data=? WHERE id=?", json.dumps(data, ensure_ascii=False), row["id"])  # type: ignore[index]
             stories.save(n.db, id_, row["id"], day, data["items"])  # type: ignore[index]
     async with n.lock(id_):
-        await send_news(n, reader, row["id"])  # type: ignore[index]
+        await present(n, reader, row["id"])
+
+
+def _streak(n: "Core", reader: str, day: str) -> int:
+    days = {row["day"] for row in n.db.all(
+        "SELECT e.day FROM games g JOIN editions e ON e.id=g.edition "
+        "WHERE g.reader=? AND g.kind='fake' AND g.correct IS NOT NULL", reader)}
+    count = 0
+    while day in days:
+        count += 1
+        day = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+    return count
+
+
+async def present(n: "Core", reader: dict, edition: str) -> None:
+    """Called under the reader lock, including when a held edition is released."""
+    row = n.db.one("SELECT * FROM editions WHERE id=? AND reader=?", edition, reader["id"])
+    if not row or row["status"] == "sent":
+        return
+    if not n.db.window_open(reader["id"]) or n.db.one(
+        "SELECT 1 FROM stories WHERE edition=? AND sent IS NOT NULL", edition
+    ):
+        return await send_news(n, reader, edition)
+    first = n.db.one("SELECT 1 FROM onboarding WHERE reader=? AND step='preparing'", reader["id"])
+    yesterday = (date.fromisoformat(n.today()) - timedelta(days=1)).isoformat()
+    if not first and not _streak(n, reader["id"], yesterday):
+        return await send_news(n, reader, edition)
+    game = n.db.one("SELECT id,sent,answer FROM games WHERE edition=? AND kind='fake'", edition)
+    if game and game["sent"]:
+        if game["answer"] is not None:
+            await send_news(n, reader, edition)
+        return  # An unanswered game already has a release task.
+    try:
+        items = json.loads(row["data"])["items"]
+        sources = [Source(url=x["url"], outlet=x["outlet"], title=x["headline"], excerpts=x["facts"]) for x in items]
+        game_id = game["id"] if game else await create_fake(n, reader["id"], sources, edition)
+        if game_id and n.db.window_open(reader["id"]):
+            await send_game(n, reader, game_id)
+            return
+    except Exception:
+        log.exception("optional game unavailable for edition %s", edition)
+    await send_news(n, reader, edition)
+
+
+async def skip(n: "Core", reader: dict, game_id: str) -> None:
+    game = n.db.one("SELECT edition FROM games WHERE id=? AND reader=? AND kind='fake' AND sent IS NOT NULL",
+                    game_id, reader["id"])
+    if game and game["edition"]:
+        await send_news(n, reader, game["edition"])
+
+
+async def typed_choice(n: "Core", reader: dict, text: str) -> bool:
+    choice = text.strip().casefold().rstrip(".!")
+    if choice not in ("a", "b", "c", "pular", "skip"):
+        return False
+    game = n.db.one("SELECT g.id FROM games g JOIN editions e ON e.id=g.edition WHERE g.reader=? "
+                    "AND g.kind='fake' AND g.sent IS NOT NULL AND g.answer IS NULL AND e.status!='sent'", reader["id"])
+    if not game:
+        return False
+    if choice in ("pular", "skip"):
+        await skip(n, reader, game["id"])
+    else:
+        await respond(n, reader, game["id"], str("abc".index(choice)))
+    return True
 
 
 def page(n: "Core", item: dict) -> str:
@@ -347,9 +419,14 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     with n.db.transaction():
         n.db.run("UPDATE editions SET status='sent' WHERE id=?", id_)
         n.db.say(reader["id"], "furo", f"{tr(*NEWS_TEXT)}\n\n{listing}")
+        first = n.db.run("UPDATE onboarding SET step='sent' WHERE reader=? AND step='preparing'", reader["id"]).rowcount
+        if first:
+            n.db.enqueue("welcome_read", reader["id"], {"edition": id_}, after=now() + timedelta(hours=2),
+                         dedupe=f"read:{id_}")
     if not window_open:
         return
-    if not await _maybe_invite(n, reader):
+    played = n.db.one("SELECT 1 FROM games WHERE edition=? AND kind='fake' AND sent IS NOT NULL", id_)
+    if first or played or not await _maybe_invite(n, reader):
         try:
             await offer_audio(n, reader, items)
         except httpx.HTTPError as ex:  # the news already went out
@@ -457,7 +534,14 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
     j = n.db.one("SELECT * FROM games WHERE id=? AND reader=?", id_, reader["id"])
     if not j or not choice.isdigit() or int(choice) > 2:
         return await n.tell(reader, tr("I cannot find that game anymore. Ask for another anytime.", "Não achei mais esse jogo. Peça outro quando quiser."))
+    daily = j["kind"] == "fake" and j["edition"]
+    if daily:
+        issue = n.db.one("SELECT day,status FROM editions WHERE id=?", j["edition"])
+        if not issue or issue["status"] == "sent" or not j["sent"]:
+            return
     if j["answer"] is not None:
+        if daily:
+            return await send_news(n, reader, j["edition"])
         return await n.tell(reader, tr("You already answered that one. The first answer counts.", "Essa você já respondeu. Vale a primeira."))
     d, e = json.loads(j["data"]), int(choice)
     correct = e == d["correct_index"]
@@ -478,3 +562,9 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
     await n.show(reader, caption, urls, n.url(image))
     # counts only once sent: if sending fails, the task repeats and the answer is not lost
     n.db.run("UPDATE games SET answer=?, correct=? WHERE id=? AND answer IS NULL", str(e), int(correct), id_)
+    if daily:
+        streak = _streak(n, reader["id"], issue["day"])
+        days = tr("day" if streak == 1 else "days", "dia" if streak == 1 else "dias")
+        await n.tell(reader, tr(f"haha, another game tomorrow morning! 🔥 {streak} {days} in a row",
+                                f"hahaha, amanhã cedo eu volto com outro jogo! 🔥 streak de {streak} {days}"))
+        await send_news(n, reader, j["edition"])

@@ -60,7 +60,9 @@ async def _not_worth_it(n: "Core", reader: dict, text: str, asked: bool) -> None
                                           "Pensei melhor: aqui não tem um fato que uma fonte possa confirmar ou desmentir. Se eu perdi alguma coisa, me diga qual é a dúvida."))
     async with n.lock(reader["id"]):
         if onboarding.pending(n, reader["id"]):
-            return await onboarding.message(n, reader, text)
+            if onboarding.waiting(n, reader["id"]):
+                return await onboarding.start(n, reader)
+            return await n.tell(reader, tr("what would you like me to check?", "o que você quer que eu confira?"))
         await n.converse(reader)
 
 
@@ -113,6 +115,8 @@ async def report(n: "Core", reader: dict, id_: str) -> None:
     text = f"{opening}*{verdict_label(a['verdict'])}.* {d['explanation']}"
     await n.show(reader, text, [(f["url"], links.lead(f.get("title", ""))) for f in d["sources"]], n.url(d["images"][0]))
     n.db.run("UPDATE fact_checks SET status=? WHERE id=?", "open" if is_open else "closed", id_)
+    if not d["followup"] and onboarding.waiting(n, reader["id"]):
+        await onboarding.start(n, reader)
     if is_open:
         await n.whatsapp.buttons(reader["phone"], tr("I will keep an eye on it and come back with an answer.", "Fico de olho nessa e volto quando tiver resposta."),
                                  [(f"check:{id_}:drop", tr("No need", "Não precisa"))])

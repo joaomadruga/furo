@@ -1,15 +1,20 @@
+import json
+from datetime import date, timedelta
+
 import httpx
+import pytest
 from test_flows import reader, says
 
 from furo import language
 from furo import schemas as S
-from furo.flows import onboarding
+from furo import stories
+from furo.db import iso, now
 from furo.render import onboarding as art
 from furo.render.stickers import STICKERS
 
 
 def turn(**k):
-    return S.HostTurn(**{"reason": "", "interests": [], "avoid": [], "message": "", "options": [], **k})
+    return S.HostTurn(**{"reason": "", "interests": [], "avoid": [], **k})
 
 
 def test_every_picture_ships_with_the_code():
@@ -20,53 +25,96 @@ def test_every_picture_ships_with_the_code():
     assert {f.stem for f in art.FOLDER.glob("*.webp")} == {f"sticker-{k}" for k in STICKERS}
 
 
-async def test_typed_answer_and_double_tap(n, drain):
+async def first_game(n, drain):
     says(n, "oi")
     await drain(n)
-    says(n, "Abraços!")
+    n.llm.overrides[S.HostTurn] = lambda u: turn(next="finish", interests=["IA na educação"], avoid=["futebol"])
+    says(n, "sou professora, quero ia na educação, sem futebol", "audio")
     await drain(n)
-    assert "Era *socos*" in n.whatsapp.sent[4][1][0] and n.whatsapp.kinds()[-1] == "carousel"
-    says(n, "socos", "button", button="hi:demo:1")
-    await drain(n)
-    assert "Vale a primeira" in n.whatsapp.sent[-1][1][0]
+    assert "ia na educação" in n.whatsapp.sent[3][1][0]
+    assert n.db.one("SELECT level FROM preferences WHERE name='futebol'")["level"] == "avoid"
+    assert not n.db.one("SELECT 1 FROM stories WHERE sent IS NOT NULL")
+    return n.db.one("SELECT * FROM games WHERE kind='fake'")
 
 
-async def test_side_question_is_answered_and_the_reader_stays(n, drain):
+async def test_typed_answer_and_double_tap(n, drain):
+    game = await first_game(n, drain)
+    choice = json.loads(game["data"])["correct_index"]
+    says(n, "ABC"[choice])
+    says(n, "de novo", "button", button=f"game:{game['id']}:{choice}")
+    await drain(n)
+    assert n.db.score(reader(n)["id"]) == (1, 1)
+    assert "streak de 1 dia" in str(n.whatsapp.sent)
+    assert "aosfatos.org" in str(n.whatsapp.sent)
+    assert n.whatsapp.kinds().count("carousel") == 2
+    assert n.db.one("SELECT status FROM editions")["status"] == "sent"
+
+
+async def test_game_expires_and_late_tap_cannot_resend(n, drain):
+    game = await first_game(n, drain)
+    n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='release_news'")
+    await drain(n)
+    says(n, "a", "button", button=f"game:{game['id']}:0")
+    await drain(n)
+    assert n.db.score(reader(n)["id"]) == (0, 0)
+    assert n.whatsapp.kinds().count("carousel") == 2
+    assert n.db.one("SELECT status FROM editions")["status"] == "sent"
+
+
+async def test_next_morning_game_and_streak(n, drain, monkeypatch):
+    await first_game(n, drain)
+    says(n, "a")
+    await drain(n)
+    tomorrow = (date.fromisoformat(n.today()) + timedelta(days=1)).isoformat()
+    monkeypatch.setattr(n, "today", lambda: tomorrow)
+    n.db.run("DELETE FROM seen")
+    n.tick()
+    await drain(n)
+    says(n, "b")
+    await drain(n)
+    assert "streak de 2 dias" in str(n.whatsapp.sent)
+    assert len(n.db.all("SELECT 1 FROM editions WHERE status='sent'")) == 2
+
+
+@pytest.mark.parametrize("finished,verb", [(True, "leu"), (False, "abriu"), (None, None)])
+async def test_follow_up_uses_first_edition_visit(n, drain, finished, verb):
+    await first_game(n, drain)
+    says(n, "pular")
+    await drain(n)
+    story = stories.activity(n.db, reader(n)["id"])[1]
+    if verb:
+        stories.record_visit(n.db, story["id"], "v", dict(active=8, scroll=100, finished=finished, source=False, back=False))
+    n.whatsapp.sent.clear()
+    n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='welcome_read'")
+    await drain(n)
+    if verb:
+        assert "caçadas em grupo?" in n.whatsapp.sent[0][1][0]
+        assert f"vi que você {verb}" in n.whatsapp.sent[0][1][0] and story["data"]["headline"] in n.whatsapp.sent[0][1][0]
+    else:
+        assert not n.whatsapp.sent
+
+
+async def test_offer_moves_to_latest_incoming_and_only_runs_once(n, drain):
+    await first_game(n, drain)
+    n.db.run("UPDATE readers SET last_incoming=?", iso(now() - timedelta(hours=23)))
+    n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='welcome_checks'")
+    await drain(n)
+    assert str(n.whatsapp.sent).count("um print ou um áudio") == 1
+
+
+async def test_side_question_stays_pending(n, drain):
     asked = []
 
     async def converse(r):
         asked.append(r["id"])
     n.converse = converse
-    n.llm.overrides[S.HostTurn] = lambda u: turn(next="handoff", message="E o que você quer acompanhar?", options=["Esporte", "Ciência"])
+    n.llm.overrides[S.HostTurn] = lambda u: turn(next="handoff")
     says(n, "oi")
     await drain(n)
-    for i in (1, 2, 3):
-        says(n, "quem ganhou a corrida?")
-        await drain(n)
-        assert len(asked) == i and reader(n)["onboarding_status"] == "pending"
-        assert n.whatsapp.sent[-1][1][0] == "E o que você quer acompanhar?"
-    assert not n.db.one("SELECT * FROM editions")
-    n.llm.overrides[S.HostTurn] = lambda u: turn(next="handoff", interests=["Fórmula 1"], avoid=["futebol"])
-    says(n, "adoro F1, odeio futebol. quem ganhou?")
+    says(n, "quem ganhou a corrida?")
     await drain(n)
-    profile = await n.memory.read(reader(n)["id"], "/profile.md")
-    assert "Quer notícias sobre Fórmula 1." in profile and "Não quer notícias sobre futebol." in profile
-    assert len(asked) == 4 and reader(n)["onboarding_status"] == "done"
-    says(n, "e o segundo?")
-    await drain(n)
-    assert len(asked) == 5 and "HostTurn" not in str(n.llm.requests[-1])
-
-
-async def test_questions_are_limited(n, drain):
-    n.llm.overrides[S.HostTurn] = lambda u: turn(next="ask", message="E mais?", options=["A", "B"])
-    says(n, "oi")
-    await drain(n)
-    for t in ("ciência", "não sei", "sei lá"):
-        says(n, t)
-        await drain(n)
-    asks = [s for s in n.whatsapp.sent if s[0] == "buttons" and s[1][0] == "E mais?"]
-    assert len(asks) == onboarding.MAX_QUESTIONS
-    assert reader(n)["onboarding_status"] == "done" and n.db.one("SELECT * FROM editions")
+    assert asked == [reader(n)["id"]] and reader(n)["onboarding_status"] == "pending"
+    assert not n.db.one("SELECT 1 FROM preferences")
 
 
 async def test_host_failure_does_not_block_the_reader(n, drain):
@@ -80,13 +128,11 @@ async def test_host_failure_does_not_block_the_reader(n, drain):
     assert reader(n)["onboarding_status"] == "done"
 
 
-async def test_refused_carousel_becomes_buttons(n, drain):
+async def test_refused_list_becomes_buttons(n, drain):
     async def refuse(*a):
         raise httpx.HTTPStatusError("400", request=httpx.Request("POST", "https://x"), response=httpx.Response(400))
-    n.whatsapp.carousel = refuse
+    n.whatsapp.topic_list = refuse
     says(n, "oi")
-    await drain(n)
-    says(n, "socos", "button", button="hi:demo:1")
     await drain(n)
     assert n.whatsapp.kinds()[-1] == "buttons" and len(n.whatsapp.sent[-1][1][1]) == 3
 
@@ -94,10 +140,9 @@ async def test_refused_carousel_becomes_buttons(n, drain):
 async def test_forwarding_first_is_checked_then_welcomed(n, drain):
     says(n, "O WhatsApp vai cobrar", forwarded=True)
     await drain(n)
-    assert "hello" not in str(n.whatsapp.sent)
-    says(n, "oi")
-    await drain(n)
-    assert n.db.one("SELECT step FROM onboarding")["step"] == "demo"
+    assert n.whatsapp.kinds() == ["text", "link", "sticker", "buttons", "topic_list"]
+    assert not n.db.one("SELECT * FROM preferences")
+    assert n.db.one("SELECT step FROM onboarding")["step"] == "topics"
 
 
 async def test_abandoned_onboarding_stays_pending_without_editions(n, drain):
@@ -110,7 +155,7 @@ async def test_abandoned_onboarding_stays_pending_without_editions(n, drain):
     assert reader(n)["onboarding_status"] == "pending" and not n.db.one("SELECT * FROM editions")
     says(n, "ciência")  # days later, still the Host
     await drain(n)
-    assert n.whatsapp.sent[-1][1][0] == "O que te puxa mais?"
+    assert reader(n)["onboarding_status"] == "done"
 
 
 def test_old_database_gets_the_column(tmp_path):

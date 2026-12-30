@@ -44,7 +44,7 @@ def test_signed_webhook_end_to_end(cli):
         if len(cli.whatsapp.sent) == 3:
             break
         time.sleep(0.1)
-    assert cli.whatsapp.kinds() == ["sticker", "buttons", "buttons"]
+    assert cli.whatsapp.kinds() == ["sticker", "buttons", "topic_list"]
 
 
 def test_batch_and_ignored_events(cli):
@@ -153,3 +153,20 @@ def test_only_new_messages_to_our_number_count(cli, cfg):
         assert post_event(cli, event(f"old.{n}", kapso={"direction": "inbound", "origin": origin})).json()["added"] == 0
     assert post_event(cli, {**event("wamid.other"), "phone_number_id": "2"}).json()["added"] == 0
     assert post_event(cli, event("wamid.ours")).json()["added"] == 1
+
+
+async def test_native_topic_list_and_reply(cfg):
+    sent = []
+
+    async def post(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(post)) as client:
+        await WhatsApp(cfg, client).topic_list("55", "temas?", "Escolher tema", [("hi:topic:ai", "IA")])
+    interactive = sent[0]["interactive"]
+    assert interactive["type"] == "list"
+    row = interactive["action"]["sections"][0]["rows"][0]
+    assert row == {"id": "hi:topic:ai", "title": "IA"}
+    incoming = parse_event(event(type="interactive", interactive={"type": "list_reply", "list_reply": row}))
+    assert (incoming.kind, incoming.button, incoming.text) == ("button", "hi:topic:ai", "IA")

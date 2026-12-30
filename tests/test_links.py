@@ -57,4 +57,6 @@ async def test_no_message_has_a_link_in_its_text(n, drain):
     await drain(n)
     assert n.whatsapp.kinds()[:2] == ["text", "link"]
     for kind, args, _ in n.whatsapp.sent:
+        if kind == "sticker":
+            continue  # media URL only, no caption
         assert "http" not in (args[1] if kind == "image" else args[0])

@@ -3,6 +3,7 @@ import re
 import sqlite3
 
 import pytest
+import test_flows
 from test_flows import reader, says
 
 from furo import language
@@ -15,6 +16,7 @@ ACCENTS = re.compile("[ãõçáéíóúâêô]", re.I)
 @pytest.fixture(autouse=True)
 def _english(_portuguese, monkeypatch):
     monkeypatch.setattr("furo.language.DEFAULT", "en")
+    monkeypatch.setattr(test_flows, "PHONE", "12125550123")
 
 
 def texts(n):
@@ -27,27 +29,27 @@ async def test_english_by_default_and_one_tap_to_portuguese(n, drain):
     await drain(n)
     assert reader(n)["language"] == "en" and not ACCENTS.search(texts(n))
     hello = n.whatsapp.sent[1]
-    assert hello[1][1] == [("lang:pt", "Português")] and "news kid" in hello[1][0]
-    english_picture = n.whatsapp.sent[2][1][2]
+    assert hello[1][1] == [("lang:pt", "Português")] and "dive deeper" in hello[1][0]
     says(n, "Português", "button", button="lang:pt")
     await drain(n)
     assert reader(n)["language"] == "pt" and reader(n)["onboarding_status"] == "pending"
-    switched, demo = n.whatsapp.sent[-2:]
+    switched, topics = n.whatsapp.sent[-2:]
     assert "português" in switched[1][0] and switched[1][1] == [("lang:en", "English")]
-    assert [o for _, o in demo[1][1]] == ["carona", "socos", "abraços"] and demo[1][2] != english_picture
-    says(n, "socos", "button", button="hi:demo:1")
-    await drain(n)
-    assert "Na mosca" in str(n.whatsapp.sent[-2]) and "Que assunto" in n.whatsapp.sent[-1][1][0]
+    assert topics[1][1] == "Escolher tema"
+
+
+async def test_brazilian_number_starts_in_portuguese(n):
+    assert n.db.reader("5583999990000")[0]["language"] == "pt"
 
 
 async def test_whole_welcome_in_english(n, drain):
-    for args in (("hi",), ("Punch!",), ("I want Science", "button", "hi:topic:science"), ("Espaço", "button", "hi:pick:0")):
-        says(n, *args[:2], **({"button": args[2]} if len(args) > 2 else {}))
-        await drain(n)
-    ours = [s[1][0] if s[0] in ("buttons", "carousel", "text", "link") else s[1][1] for s in n.whatsapp.sent if s[0] != "sticker"]
-    assert any("Spot on" in t for t in ours) and "*Your news today.*" in ours and "Rather listen? Tap one." in ours
-    news = next(s for s in n.whatsapp.sent if s[1][0] == "*Your news today.*")
-    assert news[1][1][0]["button"] == "See more"
+    await test_flows.onboard(n, drain)
+    assert "Pick a topic" in n.whatsapp.sent[2][1]
+    assert "news about science" in n.whatsapp.sent[3][1][0]
+    assert "which one is fake" in n.whatsapp.sent[4][1][0]
+    assert n.whatsapp.sent[5][1][0] == "*Your news today.*"
+    assert n.whatsapp.sent[5][1][1][0]["button"] == "See more"
+    assert n.whatsapp.sent[6][1][0] == "Rather listen? Tap one."
 
 
 async def test_switch_after_the_welcome_by_text(n, drain):
