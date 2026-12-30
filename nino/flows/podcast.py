@@ -31,7 +31,8 @@ MAX_WORDS = {"news": 650, "debate": 1800}  # about 4 and 12 minutes
 MIN_LINES = {"news": 4, "debate": 7}
 LONGEST_LINE = 170
 LONGEST_GREETING = 30  # up to 10 seconds
-PAUSE = 0.35
+PAUSE = 0.15
+AT_ONCE = 4  # lines being recorded at the same time
 # (English, Portuguese)
 BUTTONS = {"news": ("Listen to the story", "Ouvir a notícia"), "debate": ("Hear the experts", "Ouvir especialistas")}
 STARTED = {"news": ("Recording the story. It takes a few minutes and arrives here.", "Gravando a notícia. Leva alguns minutos e chega aqui."),
@@ -109,7 +110,7 @@ async def _write_news(s: Script) -> None:
         last = i == len(plan.beats) - 1
         await s.turn(HOST, ("open the first topic" if i == 0 else "bring the next topic straight away, without repeating what Caio said or starting with his name")
                      + f", telling the listener what happened: {beat}" + (" End with something for Caio to discuss." if not last else " This is the last topic."))
-        await s.turn(CAIO, "discuss what Lia just brought in 25 to 60 words: what surprises you, how it works, or what it means in everyday life."
+        await s.turn(CAIO, "discuss what Lia just brought in 15 to 45 words: react first, then what surprises you, how it works, or what it means in everyday life."
                      + (" This is the last topic: do not open a new question." if last else ""))
     await s.greeting(CAIO, BYE, tr(*GOODBYE))
     s.add(HOST, tr(*CLOSING))
@@ -155,7 +156,12 @@ async def _sources(n: "Core", story: dict, format_: str) -> list[Source]:
 
 
 async def _record(n: "Core", lines: list[dict]) -> tuple[bytes, int]:
-    takes = [await n.voice.say(x["text"], x["part"]) + voice.silence(PAUSE) for x in lines]
+    free = asyncio.Semaphore(AT_ONCE)
+
+    async def take(x: dict) -> bytes:
+        async with free:
+            return await n.voice.say(x["text"], x["part"]) + voice.silence(PAUSE)
+    takes = list(await asyncio.gather(*map(take, lines)))
     people = len({x["part"] for x in lines})  # each one has a line to say hello and another to say goodbye
     while sum(map(voice.seconds, takes)) > MAX_SECONDS and len(takes) > 2 * people:
         log.warning("podcast too long: dropping the line before the goodbyes")

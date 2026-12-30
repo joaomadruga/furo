@@ -3,19 +3,26 @@
 It is the default. SPEECH_PROVIDER=original goes back to Whisper (transcribe.py) and Kokoro (voice.py)."""
 from __future__ import annotations
 
+import asyncio
+
 import httpx
+import numpy as np
 
 from . import language
 from .config import Config
-from .voice import RATE
+from .voice import RATE, seconds
 
-SPEED = 1.1  # a little faster than normal. In Portuguese Deepgram accepts 0.85 to 1.15
+SPEED = {"en": 1.2, "pt": 1.15}  # 1.15 is the most Deepgram accepts in Portuguese
+EXPRESSIVITY = 1  # -2 to 2, in beta. 2 made most voices slower when measured
+# Letters per second. Some voices take a third longer than others for the same text, even at the top SPEED: those are brought up to this pace
+PACE = {"en": 20, "pt": 20.5}
+MOST = 1.3  # above it the voice sounds rushed
 # part → voice. Every guest in a debate needs a voice of their own
 CAST = {
-    "en": {"lia": "flux-sienna-en", "caio": "flux-jordan-en", "feminine-0": "flux-florence-en", "feminine-1": "flux-jess-en",
+    "en": {"lia": "flux-jess-en", "caio": "flux-jordan-en", "feminine-0": "flux-florence-en", "feminine-1": "flux-sienna-en",
            "masculine-0": "flux-cole-en", "masculine-1": "flux-warren-en"},
-    "pt": {"lia": "flux-bianca-pt", "caio": "flux-bruno-pt", "feminine-0": "flux-mariana-pt", "feminine-1": "flux-claudia-pt",
-           "masculine-0": "flux-mateus-pt", "masculine-1": "flux-rodrigo-pt"},
+    "pt": {"lia": "flux-mariana-pt", "caio": "flux-bruno-pt", "feminine-0": "flux-marcia-pt", "feminine-1": "flux-marta-pt",
+           "masculine-0": "flux-miguel-pt", "masculine-1": "flux-mateus-pt"},
 }
 
 
@@ -40,12 +47,34 @@ class DeepgramVoice:
 
     async def say(self, text: str, part: str) -> bytes:
         base, headers = self.cfg.service("deepgram")
-        r = await self.http.post(f"{base}/v2/speak", params={"model": CAST[language.current()][part], "encoding": "linear16", "sample_rate": RATE, "container": "wav", "speed": SPEED},
+        code = language.current()
+        r = await self.http.post(f"{base}/v2/speak", params={"model": CAST[code][part], "encoding": "linear16", "sample_rate": RATE, "container": "wav",
+                                                             "speed": SPEED[code], "expressivity": EXPRESSIVITY},
                                  headers=headers, json={"text": text}, timeout=120)
         r.raise_for_status()
         if not (pcm := _samples(r.content)):
             raise RuntimeError("Deepgram returned no usable audio")
+        return await asyncio.to_thread(faster, pcm, min(MOST, PACE[code] * seconds(pcm) / len(text)))
+
+
+def faster(pcm: bytes, by: float) -> bytes:
+    """Shortens the speech without changing the pitch (WSOLA): overlaps short pieces, each one taken where it best continues the last."""
+    x = np.frombuffer(pcm, "<i2").astype(np.float32)
+    size, hop, reach = RATE // 25, RATE // 50, RATE // 100  # 40 ms pieces, half overlapped, moved by up to 10 ms
+    if by <= 1.02 or len(x) < 4 * size:
         return pcm
+    window = np.hanning(size + 1)[:size].astype(np.float32)
+    pieces = int((len(x) - 2 * size - 2 * reach) / (hop * by))
+    out = np.zeros(pieces * hop + size, np.float32)
+    at = 0
+    for i in range(pieces):
+        if i:
+            follows, near = x[at + hop:at + hop + size], max(0, int(i * hop * by) - reach)
+            area = x[near:near + size + 2 * reach]
+            energy = np.sqrt(np.convolve(area ** 2, np.ones(size, np.float32), "valid")) + 1
+            at = near + int(np.argmax(np.correlate(area, follows, "valid") / energy))
+        out[i * hop:i * hop + size] += x[at:at + size] * window
+    return np.clip(out, -32768, 32767).astype("<i2").tobytes()
 
 
 def _samples(wav: bytes) -> bytes:

@@ -1,4 +1,5 @@
 import httpx
+import numpy as np
 import pytest
 
 from nino import deepgram, language
@@ -40,11 +41,19 @@ async def test_speaks_and_drops_the_wav_header(cfg):
     voice = deepgram.DeepgramVoice(cfg, http(seen, httpx.Response(200, content=HEADER + b"\1\2\3\4\5")))
     assert await voice.say("Oi", "lia") == b"\1\2\3\4"
     r = seen[0]
-    assert r.url.path == "/v2/speak" and r.url.params["model"] == "flux-bianca-pt" and r.url.params["sample_rate"] == "24000" and r.url.params["speed"] == "1.1"
+    assert r.url.path == "/v2/speak" and r.url.params["model"] == "flux-mariana-pt" and r.url.params["sample_rate"] == "24000" and r.url.params["speed"] == "1.15" and r.url.params["expressivity"] == "1"
     assert r.headers["authorization"] == "Token k"
     for bad in (HEADER, b"not a wav"):
         with pytest.raises(RuntimeError):
             await deepgram.DeepgramVoice(cfg, http([], httpx.Response(200, content=bad))).say("Oi", "lia")
+
+
+def test_slow_speech_gets_shorter_and_keeps_its_pitch():
+    tone = (np.sin(2 * np.pi * 200 * np.arange(48_000) / 24_000) * 9000).astype("<i2").tobytes()
+    quick = np.frombuffer(deepgram.faster(tone, 1.25), "<i2").astype(float)
+    assert 1.5 < len(quick) / 24_000 < 1.65
+    assert abs(np.abs(np.fft.rfft(quick)).argmax() * 24_000 / len(quick) - 200) < 2
+    assert np.abs(quick).max() < 9500 and deepgram.faster(tone, .8) == tone
 
 
 def test_every_part_has_its_own_voice_in_both_languages():

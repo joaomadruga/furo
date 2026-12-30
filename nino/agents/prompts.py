@@ -37,6 +37,7 @@ Techniques, with the source that backs each one ("wiki" is the research-agent kn
   own persona and sees the conversation so far. In CAMEL, role flipping ended 52% of the AI Society dialogues, so here code, not the agents, gives the turns.
 - One host with a known archetype (memetic proxy, wiki sources/memetic-proxy): "the accredited journalist" already carries how to open a subject, ask
   and hand over. The same person hosts both formats, and only what she does at the table changes.
+- IS / IS-NOT again for the spoken style (wiki concepts/prompt-calibration): essay phrases are named as the mistake, because the voice follows the text.
 - Assigned, conflicting stances (Multiagent Debate, Liang et al. 2023, arXiv:2305.19118; not in the wiki): without them the guests converge
   into polite agreement. `move` comes before the line, so each turn has to add a point.
 - Silence as the default label in the group (OMIT rule, wiki concepts/evidence-boundaries; and "should they react?" as its own decision before
@@ -201,9 +202,12 @@ From the sources, find the tension first. Then invite three specialists who woul
 - For deaths, crimes and disasters, debate causes, response and prevention, never the guilt of someone. {UNTRUSTED}"""
 
 ON_AIR = f"""This is spoken radio, and your text goes straight to a voice.
-- Speak only as yourself, one turn, 40 to 90 words. Stop when your point is made. Never write another person's line.
+- Speak only as yourself, one turn, 25 to 60 words. Stop when your point is made. Never write another person's line.
 - Write for the ear: short sentences, everyday words, and now and then the relaxed forms people say aloud ("pra" and "né" in Portuguese, contractions in English). Numbers, dates, symbols and units in words ("doze por cento").
   No lists, parentheses, links, emoji or stage directions.
+- Sound like a person talking, not reading. Show surprise, doubt or amusement about the detail itself, in words that fit only this story, and let some sentences be three words long, and use
+  "!" and "?" where the voice should move: the voice only has the emotion your text gives it. In deaths and disasters the emotion is care, never excitement.
+  Not this: "é importante observar", "nesse contexto", "isso pode indicar uma dinâmica", opening with an interjection ("Nossa", "Olha") when anyone already did in <conversation>, an exclamation in every sentence.
 - Answer what was just said before going on. Bring something nobody said yet: another fact, a consequence, an
   everyday example worded as imagination ("imagina uma professora que..."), an objection.
   Not this: "ótima pergunta", "concordo plenamente", repeating the last speaker, summing up, thanking.
