@@ -21,6 +21,7 @@ from ..agents.host import Host
 from ..agents.mediator import Mediator
 from ..agents.writer import Writer
 from ..agents import prompts
+from ..agents.photo_editor import PhotoEditor
 from ..agents.podcaster import Podcaster
 from ..agents.reporter import Reporter
 from .. import costs, interest, language, links, stories
@@ -45,7 +46,8 @@ class Core:
         self.cfg, self.db, self.memory, self.llm, self.whatsapp, self.render = cfg, db, memory, llm, whatsapp, render
         self.reporter, self.checker = Reporter(llm, web), Checker(llm)
         self.writer, self.archivist = Writer(llm, render), Archivist(llm, memory, db)
-        self.host = Host(llm)
+        self.host, self.photo_editor = Host(llm), PhotoEditor(llm)
+        db.timezone = cfg.timezone
         self.mediator, self.groups, self.community = Mediator(llm), groups, community
         self.podcaster, self.voice = Podcaster(llm), voice
         self.wake = asyncio.Event()

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS editions(
   id TEXT PRIMARY KEY, reader TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL, created TEXT NOT NULL, data TEXT, UNIQUE(reader, day));
 CREATE TABLE IF NOT EXISTS games(
   id TEXT PRIMARY KEY, reader TEXT NOT NULL, edition TEXT, kind TEXT NOT NULL, data TEXT NOT NULL,
-  sent TEXT, answer TEXT, correct INTEGER, created TEXT NOT NULL);
+  sent TEXT, answer TEXT, correct INTEGER, created TEXT NOT NULL, answered TEXT);
 CREATE TABLE IF NOT EXISTS fact_checks(
   id TEXT PRIMARY KEY, reader TEXT NOT NULL, claim TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}',
   verdict TEXT, status TEXT NOT NULL, checks INTEGER NOT NULL DEFAULT 0, next_check TEXT, created TEXT NOT NULL);
@@ -82,6 +82,8 @@ def new_id() -> str:
 
 
 class Database:
+    timezone = "America/Sao_Paulo"  # where a day starts and ends; Core sets it from the configuration
+
     def __init__(self, path: Path | str):
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -98,6 +100,8 @@ class Database:
         if "listened" not in {c["name"] for c in self._c.execute("PRAGMA table_info(stories)")}:
             self._c.execute("ALTER TABLE stories ADD COLUMN listened INTEGER NOT NULL DEFAULT 0")
 
+        if "answered" not in {c["name"] for c in self._c.execute("PRAGMA table_info(games)")}:
+            self._c.execute("ALTER TABLE games ADD COLUMN answered TEXT")
         if "language" not in {c["name"] for c in self._c.execute("PRAGMA table_info(readers)")}:
             self._c.execute("ALTER TABLE readers ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
             self._c.execute("UPDATE readers SET language='pt'")  # until then furo only spoke Portuguese

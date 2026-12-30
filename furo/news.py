@@ -14,7 +14,7 @@ from urllib.parse import urldefrag, urljoin, urlparse
 
 import httpx
 
-from . import language
+from . import language, photos
 from .config import Config
 
 log = logging.getLogger(__name__)
@@ -130,10 +130,10 @@ def _published(issue: str) -> date | None:
     return None
 
 
-def split_issue(url: str, markdown: str) -> list[tuple[Hit, str]]:
+def split_issue(url: str, markdown: str, plain: bool = True) -> list[tuple[Hit, str]]:
     """The stories of one issue of the news, each with its text. Ads, polls and lists stay out.
-    Every story gets its own address, so one that was read does not hide the others."""
-    text, day = _plain(markdown), _published(markdown)
+    Every story gets its own address, so one that was read does not hide the others. With plain=False the text keeps its pictures."""
+    text, day = _plain(markdown) if plain else markdown, _published(markdown)
     out: list[tuple[Hit, str]] = []
     section, title, body = "", "", []
 
@@ -175,11 +175,17 @@ def _picture(issue: str, title: str) -> str:
 class News:
     def __init__(self, cfg: Config, http: httpx.AsyncClient):
         self.cfg, self.http = cfg, http
+        self._slots = asyncio.Semaphore(4)
         self._kept: dict[str, tuple[float, dict]] = {}
 
     async def _firecrawl(self, route: str, body: dict) -> dict:
         base, headers = self.cfg.service("firecrawl")
-        r = await self.http.post(f"{base}/v2/{route}", json=body, headers=headers, timeout=60)
+        for attempt in range(4):
+            async with self._slots:
+                r = await self.http.post(f"{base}/v2/{route}", json=body, headers=headers, timeout=60)
+            if r.status_code != 429 or attempt == 3:
+                break
+            await asyncio.sleep(4 * (attempt + 1))  # the plan limits how many pages are read at once and per minute
         r.raise_for_status()
         d = r.json()
         if d.get("success") is False:
@@ -203,7 +209,7 @@ class News:
         return list({a.url: a for a in out}.values())
 
     async def _keep(self, url: str, minutes: int) -> dict:
-        """A page of the house, scraped once for all readers."""
+        """A page, scraped once for all readers."""
         at, d = self._kept.get(url, (0.0, {}))
         if d and time.monotonic() - at < minutes * 60:
             return d
@@ -212,7 +218,7 @@ class News:
         except (httpx.HTTPError, RuntimeError) as ex:
             log.warning("reading failed (%s): %s", type(ex).__name__, url[:120])
             return {}
-        self._kept = {u: v for u, v in list(self._kept.items())[-40:] if u != url} | {url: (time.monotonic(), d)}
+        self._kept = {u: v for u, v in list(self._kept.items())[-80:] if u != url} | {url: (time.monotonic(), d)}
         return d
 
     async def front_page(self, queries: list[str], today: date) -> list[Hit]:
@@ -239,11 +245,7 @@ class News:
             if story:
                 return next((Page(t, _picture(markdown, h.title)) for h, t in split_issue(issue, markdown) if h.url == url), None)
             return Page(_plain(markdown)[:24_000]) if markdown else None
-        try:
-            d = await self._firecrawl("scrape", {"url": url, "formats": ["markdown"], "onlyMainContent": True})
-        except (httpx.HTTPError, RuntimeError) as ex:
-            log.warning("reading failed (%s): %s", type(ex).__name__, url[:120])
-            return None
+        d = await self._keep(url, 30)
         text = (d.get("markdown") or "")[:24_000]
         return Page(text, _share_picture(d.get("metadata") or {}, url)) if text else None
 
@@ -275,6 +277,31 @@ class News:
         except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as ex:
             log.warning("photo failed (%s): %s", type(ex).__name__, outlet(url))
         return None
+
+    async def _marked(self, url: str) -> str:
+        """A page that was just read, still with its links and pictures. Nothing is scraped again."""
+        issue, story = urldefrag(url)
+        if story and _host(url) == HOUSE["pt"]:
+            markdown = (await self._keep(issue, 6 * 60)).get("markdown") or ""
+            return next((t for h, t in split_issue(issue, markdown, plain=False) if h.url == url), "")
+        return (await self._keep(url, 30)).get("markdown") or ""
+
+    async def cited(self, url: str) -> list[Hit]:
+        """The reports a story of the house was built on: known outlets linked from its text."""
+        links = re.findall(r"(?<!!)\[([^\[\]]+)\]\((https://[^)\s]+)", await self._marked(url))
+        out: dict[str, Hit] = {}
+        for text, link in links:
+            link = re.sub(r"[?&]utm_[^#]*", "", link)
+            if known(link) and _host(link) not in HOUSE_NAMES and len(urlparse(link).path) > 12:
+                out.setdefault(link, Hit(link, text, ""))
+        return list(out.values())
+
+    async def photos(self, url: str) -> list[photos.Photo]:
+        if urldefrag(url)[1] and _host(url) == HOUSE["pt"]:
+            return await photos.fetch(self.http, photos.find(await self._marked(url)))
+        d = await self._keep(url, 30)
+        cover = (d.get("metadata") or {}).get("ogImage") or ""
+        return await photos.fetch(self.http, photos.find(d.get("markdown") or "", cover if isinstance(cover, str) else ""))
 
     async def checks(self, query: str, limit: int = 5) -> list[Hit]:
         """Published fact-checks. Uses Google's API when there is a key, otherwise searches the fact checkers' sites."""

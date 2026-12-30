@@ -34,7 +34,7 @@ class Writer:
 
     async def news(self, sources: list[Source], profile: str, note: str = "", known_tags: list[str] | None = None) -> News:
         tags = f"<known_tags>\n{', '.join(known_tags)}\n</known_tags>\n" if known_tags else ""
-        return await self.llm.structured("writer", prompts.NEWS, f"<profile>\n{profile}\n</profile>\n{tags}{_numbered(sources)}{note}", News, 7000)
+        return await self.llm.structured("writer", prompts.NEWS, f"<profile>\n{profile}\n</profile>\n{tags}{_numbered(sources)}{note}", News, 14000)
 
     async def gap(self, sources: list[Source], note: str = "") -> GapStory:
         return await self.llm.structured("writer", prompts.GAP, _numbered(sources) + note, GapStory, 900)

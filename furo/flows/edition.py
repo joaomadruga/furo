@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, stories
+from .. import interest, photos, stories
 from ..db import now, iso, new_id
 from ..language import current, tr
 from ..memory import EMPTY_PROFILE, slug
@@ -160,7 +160,7 @@ async def create_fake(n: "Core", reader: str, sources: list[Source], edition: st
 
 
 def request_challenge(n: "Core", reader: str, edition: str) -> bool:
-    """“Qual é a falsa?” on the page. Made when the reader opens the first story of the day, so nobody pays for one that is never played.
+    """“Qual é a falsa?” on the page. Made when the reader opens the game, so nobody pays for one that is never played.
     Returns False when it could not be made."""
     key = f"challenge:{edition}"
     if n.db.enqueue("challenge", reader, {"edition": edition}, dedupe=key):
@@ -258,7 +258,33 @@ async def _quiz(n: "Core", i: NewsItem, source: Source) -> dict | None:
         return None
     options = i.quiz.options
     random.shuffle(options)
-    return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip())}
+    return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip()),
+            "at": quiz_place(i.article, i.quiz.answer)}
+
+
+def quiz_place(article: list[str], answer: str) -> int:
+    """The block the game comes before: a little into the story, never after the answer was read and never inside a list."""
+    at = max(1, round(len(article) * 0.35))
+    told = next((k for k, p in enumerate(article) if answer.strip().casefold() in p.replace("**", "").casefold()), len(article))
+    at = min(at, max(1, told), len(article))
+    while 1 < at < len(article) and article[at].startswith("- "):
+        at -= 1
+    return at
+
+
+async def _photos(n: "Core", i: NewsItem, source: Source) -> list[dict]:
+    """A story without a photo is fine; one with the wrong photo is not."""
+    try:
+        pages = [source, *source.more]
+        by_page = await asyncio.gather(*(n.reporter.web.photos(f.url) for f in pages))
+        found, owner = [p for ps in by_page for p in ps[:3]], [f.outlet for f, ps in zip(pages, by_page) for _ in ps[:3]]
+        chosen = await n.photo_editor.choose(i.headline, i.article, found)
+    except Exception as ex:
+        log.warning("no photos (%s): %s", type(ex).__name__, i.headline)
+        return []
+    log.info("%d of %d photos kept: %s", len(chosen), len(found), i.headline)
+    return [{"name": n.save_media(p.webp, "webp"), "width": p.width, "height": p.height, "alt": c.alt, "credit": photos.credit(p.found) or owner[c.photo], "at": c.paragraph}
+            for c in chosen for p in [found[c.photo]]]
 
 
 async def _photo(n: "Core", source: Source, story: str) -> Photo | None:
@@ -299,19 +325,19 @@ async def _covers(n: "Core", news: list[tuple[NewsItem, Source]]) -> list[Pictur
 
 
 async def create_news(n: "Core", reader: str) -> dict:
-    sources = await _sources(n, reader)
+    sources = list(await asyncio.gather(*(n.reporter.deepen(f) for f in await _sources(n, reader))))
     interests = interest.of(n.db, reader)
     known = [i.name for i in interests][:40]
     news = await _write_news(n, sources, await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE, known, interest.avoided(interests))
     if not news:
         raise NoStory("no news passed the Checker")
-    quizzes = await asyncio.gather(*(_quiz(n, i, f) for i, f in news))
-    pics = await _covers(n, news)
+    pics, quizzes, shots = await asyncio.gather(_covers(n, news), asyncio.gather(*(_quiz(n, i, f) for i, f in news)), asyncio.gather(*(_photos(n, i, f) for i, f in news)))
     _mark_seen(n, reader, [f.url for _, f in news])
     return {"items": [{"story": new_id(), "language": current(), "token": stories.new_token(), "headline": i.headline, "summary": i.summary, "label": i.label, "topic": i.topic,
                        "tags": i.tags, "article": i.article, "section_headings": i.section_headings,
-                       "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.jpg),
-                       "facts": [x.model_dump() for x in f.excerpts]} for (i, f), p, q in zip(news, pics, quizzes)]}
+                       "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.jpg), "photos": ph,
+                       "facts": [x.model_dump() for s in (f, *f.more) for x in s.excerpts],
+                       "also": [{"outlet": s.outlet, "url": s.url} for s in f.more]} for (i, f), p, q, ph in zip(news, pics, quizzes, shots)]}
 
 
 async def make(n: "Core", reader: dict, day: str) -> None:
@@ -570,7 +596,7 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
         image = d["images"][3]
     await n.show(reader, caption, urls, n.url(image))
     # counts only once sent: if sending fails, the task repeats and the answer is not lost
-    n.db.run("UPDATE games SET answer=?, correct=? WHERE id=? AND answer IS NULL", str(e), int(correct), id_)
+    n.db.run("UPDATE games SET answer=?, correct=?, answered=? WHERE id=? AND answer IS NULL", str(e), int(correct), iso(now()), id_)
     if daily:
         streak = _streak(n, reader["id"], issue["day"])
         days = tr("day" if streak == 1 else "days", "dia" if streak == 1 else "dias")
