@@ -222,7 +222,7 @@ async def send_game(n: "Core", reader: dict, id_: str) -> None:
         if j["kind"] == "fake" and j["edition"]:
             n.db.enqueue("release_news", reader["id"], {"edition": j["edition"]},
                          dedupe=f"release:{j['edition']}", after=now() + timedelta(seconds=60))
-    n.db.say(reader["id"], "furo", text + (" " + " / ".join(x["headline"] for x in d["items"]) if j["kind"] == "fake" else ""))
+    n.db.say(reader["id"], "nino", text + (" " + " / ".join(x["headline"] for x in d["items"]) if j["kind"] == "fake" else ""))
 
 
 async def _write_news(n: "Core", sources: list[Source], profile: str, known_tags: list[str], avoided: set[str]) -> list[tuple[NewsItem, Source]]:
@@ -453,7 +453,7 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     listing = "\n\n".join(f"*{x['headline']}*\n{x['summary']}\n{tr('Source', 'Fonte')}: {x['outlet']}, {page(n, x)}" for x in items)
     with n.db.transaction():
         n.db.run("UPDATE editions SET status='sent' WHERE id=?", id_)
-        n.db.say(reader["id"], "furo", f"{tr(*NEWS_TEXT)}\n\n{listing}")
+        n.db.say(reader["id"], "nino", f"{tr(*NEWS_TEXT)}\n\n{listing}")
         first = n.db.run("UPDATE onboarding SET step='sent' WHERE reader=? AND step='preparing'", reader["id"]).rowcount
         if first:
             n.db.enqueue("welcome_read", reader["id"], {"edition": id_}, after=now() + timedelta(hours=2),
@@ -520,7 +520,7 @@ async def offer_audio(n: "Core", reader: dict, items: list[dict]) -> None:
         text, bs = tr(*LISTEN), [(f"listen:{x['story']}", x["label"] if labels.count(x["label"].casefold()) == 1 else tr(f"Story {k}", f"Notícia {k}"))
                                  for k, x in enumerate(items, 1)]
     await n.whatsapp.buttons(reader["phone"], text, bs)
-    n.db.say(reader["id"], "furo", f"{text} ({', '.join(b for _, b in bs)})")
+    n.db.say(reader["id"], "nino", f"{text} ({', '.join(b for _, b in bs)})")
 
 
 async def listen_today(n: "Core", reader: dict) -> None:

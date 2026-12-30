@@ -106,7 +106,7 @@ class Meter(httpx.AsyncClient):
         if ok and not same_model(c["asked"], c["model"]):
             log.error("WRONG MODEL: asked for %s and %s answered (step %s)", c["asked"], c["model"], name)
         if ok and u and c["cost"] is None:
-            log.warning("no price for %s: add it to PRICES in furo/costs.py", c["model"])
+            log.warning("no price for %s: add it to PRICES in nino/costs.py", c["model"])
         if self._save:
             self._save(c)
 

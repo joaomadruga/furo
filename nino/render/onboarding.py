@@ -1,4 +1,4 @@
-"""The pictures a new reader gets. They are drawn once with `furo render-onboarding` and shipped with the code."""
+"""The pictures a new reader gets. They are drawn once with `nino render-onboarding` and shipped with the code."""
 from __future__ import annotations
 
 import asyncio

@@ -104,7 +104,9 @@ class Database:
             self._c.execute("ALTER TABLE games ADD COLUMN answered TEXT")
         if "language" not in {c["name"] for c in self._c.execute("PRAGMA table_info(readers)")}:
             self._c.execute("ALTER TABLE readers ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
-            self._c.execute("UPDATE readers SET language='pt'")  # until then furo only spoke Portuguese
+            self._c.execute("UPDATE readers SET language='pt'")  # until then nino only spoke Portuguese
+        self._c.execute("UPDATE messages SET role='nino' WHERE role='furo'")  # the old name of the product
+        self._c.execute("UPDATE group_messages SET sender='nino' WHERE sender='furo'")
         if "language" not in {c["name"] for c in self._c.execute("PRAGMA table_info(podcasts)")}:  # it is part of the UNIQUE key: the table is rebuilt
             self._c.executescript("BEGIN; ALTER TABLE podcasts RENAME TO podcasts_old;" + SCHEMA[SCHEMA.index("CREATE TABLE IF NOT EXISTS podcasts"):].split(";", 1)[0]
                                   + "; INSERT INTO podcasts(id,url,format,data,audio,seconds,created) SELECT id,url,format,data,audio,seconds,created FROM podcasts_old;"
@@ -156,7 +158,7 @@ class Database:
         self.run("INSERT INTO messages(reader,role,text,at) VALUES(?,?,?,?)", reader, role, text[:6000], iso(now()))
 
     def conversation(self, reader: str, n: int = 16) -> list[dict]:
-        return self.all("SELECT CASE role WHEN 'furo' THEN 'nino' ELSE role END role,text,at FROM messages WHERE reader=? ORDER BY id DESC LIMIT ?", reader, n)[::-1]
+        return self.all("SELECT role,text,at FROM messages WHERE reader=? ORDER BY id DESC LIMIT ?", reader, n)[::-1]
 
     def score(self, reader: str) -> tuple[int, int]:
         r = self.one("SELECT COALESCE(SUM(correct),0) a, COUNT(correct) t FROM games WHERE reader=?", reader)

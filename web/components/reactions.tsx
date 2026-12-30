@@ -13,7 +13,7 @@ function Thumb({ down = false }: { down?: boolean }) {
   return <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" className={down ? "down" : undefined}><path d={THUMB} /></svg>;
 }
 
-/** Floats over the story, within reach of the thumb. One tap teaches furo; tapping again undoes it. */
+/** Floats over the story, within reach of the thumb. One tap teaches nino; tapping again undoes it. */
 export function Reactions({ token, initial, language }: { token: string; initial: FeedbackValue; language: Language }) {
   const t = texts(language);
   const [value, setValue] = useState<FeedbackValue>(initial);

@@ -6,16 +6,16 @@ import pytest
 import test_flows
 from test_flows import reader, says
 
-from furo import language
-from furo.db import Database
-from furo.flows import onboarding
+from nino import language
+from nino.db import Database
+from nino.flows import onboarding
 
 ACCENTS = re.compile("[ãõçáéíóúâêô]", re.I)
 
 
 @pytest.fixture(autouse=True)
 def _english(_portuguese, monkeypatch):
-    monkeypatch.setattr("furo.language.DEFAULT", "en")
+    monkeypatch.setattr("nino.language.DEFAULT", "en")
     monkeypatch.setattr(test_flows, "PHONE", "12125550123")
 
 

@@ -1,5 +1,5 @@
 """The people of the podcast. Each one is its own agent, with its own prompt, and hears what was said so far.
-A Producer plans; code decides whose turn it is (furo/flows/podcast.py)."""
+A Producer plans; code decides whose turn it is (nino/flows/podcast.py)."""
 from __future__ import annotations
 
 from dataclasses import dataclass

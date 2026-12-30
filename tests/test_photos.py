@@ -3,11 +3,11 @@ import httpx
 import pytest
 from test_flows import play
 
-from furo import news as news_module
-from furo import schemas as S
-from furo.flows import edition
-from furo.news import News, _share_picture
-from furo.schemas import NewsItem, Source
+from nino import news as news_module
+from nino import schemas as S
+from nino.flows import edition
+from nino.news import News, _share_picture
+from nino.schemas import NewsItem, Source
 
 
 def source(**k):

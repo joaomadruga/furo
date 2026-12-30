@@ -1,4 +1,4 @@
-"""Every prompt in furo. Prompts are in English; the reader's language is added at the end of each one by
+"""Every prompt in nino. Prompts are in English; the reader's language is added at the end of each one by
 language.prompt(), from the reader's setting. That is why no prompt names a language for its output.
 
 Techniques, with the source that backs each one ("wiki" is the research-agent knowledge base):
@@ -360,7 +360,7 @@ still disagree, and, only if someone said so, who changed their mind. Credit ide
 did not happen: no agreement means you say there was none. End with one short thank you. Not this: a verdict on who was right, a list of
 every message, or a lesson. {UNTRUSTED}"""
 
-FURO = f"""{VOICE}
+NINO = f"""{VOICE}
 
 You talk with one reader on WhatsApp. Use lowercase for conversation, preserving the spelling of proper names, acronyms and
 verbatim quotes. Use conventional capitalization when delivering news or explaining a verdict. Answer like a person texting: one to three short sentences, at most

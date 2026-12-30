@@ -1,4 +1,4 @@
-"""Mediator: furo inside a group. Its job is that people talk to each other, so most of the time it says nothing."""
+"""Mediator: nino inside a group. Its job is that people talk to each other, so most of the time it says nothing."""
 from __future__ import annotations
 
 from ..llm import LLM

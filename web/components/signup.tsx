@@ -47,7 +47,7 @@ export function Signup({ chat }: { chat: string }) {
           </>
         )}
       </div>
-      {done && state !== "closed" && <a className={state === "write" ? styles.chat : undefined} href={chat}>Chamar o furo no WhatsApp</a>}
+      {done && state !== "closed" && <a className={state === "write" ? styles.chat : undefined} href={chat}>Chamar o nino no WhatsApp</a>}
       {!done && (
         <form onSubmit={submit} noValidate>
           <h1><label htmlFor="phone">Deixe seu número de celular e faremos o resto</label></h1>
@@ -59,7 +59,7 @@ export function Signup({ chat }: { chat: string }) {
             <button disabled={state === "sending"}>{state === "sending" ? "Enviando…" : "Receber notícias"}</button>
           </div>
           <p id="error" role="alert" className={styles.error}>{error}</p>
-          <p id="note" className={styles.note}>O furo leva as suas notícias até o WhatsApp, todo dia de manhã. Ao enviar, você aceita receber as mensagens.</p>
+          <p id="note" className={styles.note}>O nino leva as suas notícias até o WhatsApp, todo dia de manhã. Ao enviar, você aceita receber as mensagens.</p>
         </form>
       )}
     </>

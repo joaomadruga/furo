@@ -24,9 +24,9 @@ rounded: { panel: 44px, pill: 9999px }
 
 Padrão visual do projeto, tirado de [`nino-brand-book.html`](nino-brand-book.html). **Se os dois divergirem, vale o brand book.** A versão clara e colorida, em [`furo-brand-book-light.html`](furo-brand-book-light.html), não é mais usada.
 
-O produto se chama **nino**, sempre em minúsculas e sem til. Antes se chamava furo: o pacote Python, os comandos e o banco ainda têm esse nome. Neste guia, "furo" é só a palavra comum, a abertura por onde a luz entra.
+O produto se chama **nino**, sempre em minúsculas e sem til. Antes se chamava furo. Neste guia, "furo" é só a palavra comum, a abertura por onde a luz entra.
 
-O código usa as mesmas cores em [`furo/render/kit.css`](furo/render/kit.css), que é o kit dos modelos e das ilustrações.
+O código usa as mesmas cores em [`nino/render/kit.css`](nino/render/kit.css), que é o kit dos modelos e das ilustrações.
 
 Salvo indicação, medidas em px valem para imagens de 1080 px de largura. Itens com **≈** foram lidos das peças prontas ou convertidos do CSS da capa interativa; os demais são regra escrita no brand book.
 
@@ -72,7 +72,7 @@ Só dentro de uma luz: Yolk `#FFC23A`, Flame `#FF5A36`, Plum `#4A2A5E`, Mist `#D
 ## 3. Luz
 
 ### Da foto (padrão da capa)
-Toda manhã o código tira as cores da foto principal, espalha a partir do furo, suaviza e põe grão. A função de referência é `fromPhoto()` no brand book, e a versão em Python está em [`furo/render/light.py`](furo/render/light.py):
+Toda manhã o código tira as cores da foto principal, espalha a partir do furo, suaviza e põe grão. A função de referência é `fromPhoto()` no brand book, e a versão em Python está em [`nino/render/light.py`](nino/render/light.py):
 
 1. Desenhar a foto, em modo *cover*, em 33 × 35 px dentro de uma tela de 68 × 85, na posição (17, 10).
 2. Estender as bordas até preencher a tela e converter para OKLab.
@@ -107,7 +107,7 @@ const LIGHTS = {
 // g = peso * exp(-1.6 * (((u-x)/raioX)**2 + ((v-y)/raioY)**2))
 ```
 
-- **Na página da notícia**, a luz é sempre a da foto (ou da capa, sem foto): a receita acima reduzida a cinco cores, em `furo/tones.py`. As cinco luzes ficam para as peças sem imagem.
+- **Na página da notícia**, a luz é sempre a da foto (ou da capa, sem foto): a receita acima reduzida a cinco cores, em `nino/tones.py`. As cinco luzes ficam para as peças sem imagem.
 - Com Peek na página, o ponto mais claro fica **atrás dele**.
 - **Grão:** ruído fino, cerca de 5 níveis em 255, aplicado por último e nunca sobre fotos.
 
@@ -119,7 +119,7 @@ const LIGHTS = {
 | **Schibsted Grotesk** | Tudo que se lê ou toca | Pesos 450 a 680 |
 | **Geist Mono Medium** | Datas, créditos e fatos preenchidos pela máquina | Tracking -2%, ou -4% em cards |
 
-As três usam a SIL Open Font License. O site ainda usa também a Gabarito. As versões completas, com todos os acentos do português, estão em `furo/render/assets/`.
+As três usam a SIL Open Font License. O site ainda usa também a Gabarito. As versões completas, com todos os acentos do português, estão em `nino/render/assets/`.
 
 **Tamanhos mínimos**
 
@@ -201,7 +201,7 @@ O mesmo conjunto serve a palpites e checagens. **Mostre sempre a palavra junto**
 
 ## 8. Peças no WhatsApp
 
-Todas as peças usam os modelos de `furo/render/ready_made.py`; o código renderiza e mede. **A ordem é sempre a mesma:** logo e nome da peça no topo, um elemento principal, e a fonte pequena embaixo. O logo e o nome do jogo nunca saem.
+Todas as peças usam os modelos de `nino/render/ready_made.py`; o código renderiza e mede. **A ordem é sempre a mesma:** logo e nome da peça no topo, um elemento principal, e a fonte pequena embaixo. O logo e o nome do jogo nunca saem.
 
 | Peça | Tamanho | Conteúdo |
 |---|---|---|
@@ -216,7 +216,7 @@ Todas as peças usam os modelos de `furo/render/ready_made.py`; o código render
 
 **Foto no furo.** A foto preenche o canto superior direito, sem respiro no topo nem na direita, e deixa um respiro embaixo (60 px na capa). O círculo é maior que a imagem e continua para fora dela, com o canto caindo dentro dele. A forma nunca é completada nem deformada: o lado esquerdo, o rabicho e a base aparecem inteiros. O rabicho do balão e o lado do texto continuam inteiros. O texto fica a pelo menos 28 px dela.
 
-**De onde vem a foto.** Da página da própria notícia: é a imagem que o veículo escolheu para compartilhar. A fonte da foto é o veículo, que já aparece na peça; não há linha de crédito para o fotógrafo. O Redator olha a foto antes e confia na escolha do veículo: foto de arquivo vale. Ele só recusa ilustração, logo, montagem, imagem com texto ou marca-d'água por cima, cena de sofrimento e foto que acuse alguém do que a notícia não diz. Sem foto boa, entra uma ilustração; em notícia pesada, só as palavras. As das boas-vindas estão em [`furo/render/assets/photos`](furo/render/assets/photos/README.md), com fonte e licença.
+**De onde vem a foto.** Da página da própria notícia: é a imagem que o veículo escolheu para compartilhar. A fonte da foto é o veículo, que já aparece na peça; não há linha de crédito para o fotógrafo. O Redator olha a foto antes e confia na escolha do veículo: foto de arquivo vale. Ele só recusa ilustração, logo, montagem, imagem com texto ou marca-d'água por cima, cena de sofrimento e foto que acuse alguém do que a notícia não diz. Sem foto boa, entra uma ilustração; em notícia pesada, só as palavras. As das boas-vindas estão em [`nino/render/assets/photos`](nino/render/assets/photos/README.md), com fonte e licença.
 
 **Ilustração, só quando não há foto.** Um objeto só, da própria notícia, que se reconhece pela silhueta. Traço Ink de 12 unidades em 600, cantos redondos, preenchido com as cores do kit, solto sobre a luz e sem fundo. O Redator propõe três objetos e desenha os três; um segundo olhar diz o que um estranho veria, e o melhor entra. Se nenhum serve, tenta mais três; depois disso, entra o Peek. Nunca em notícia pesada, nunca pessoas, logos ou letras. É a única exceção à regra de que as cores suaves só existem como luz.
 
@@ -291,7 +291,7 @@ Frases curtas e palavras simples. Diga a fonte. No máximo uma piada por ediçã
 No site, a resposta da Manchete furada **abre** o furo e fura o dia no cartão da semana: um papel Ink com furos, e uma luz só atrás de todos. Os papéis do furador são a única coisa que voa, junto com os polegares da opinião.
 
 ### Figurinhas
-O movimento vem do motor aprovado no brand book, copiado sem mudanças em `furo/render/assets/peek.js`. Não se desenha movimento novo à mão.
+O movimento vem do motor aprovado no brand book, copiado sem mudanças em `nino/render/assets/peek.js`. Não se desenha movimento novo à mão.
 
 | Figurinha | Movimento | Duração |
 |---|---|---|

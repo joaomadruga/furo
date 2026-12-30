@@ -8,12 +8,14 @@ import pytest
 from conftest import FakeLLM, FakeWeb, FakeWhatsApp
 from fastapi.testclient import TestClient
 
-from furo.app import create_app
-from furo.cli import template_bodies
-from furo.config import Config
-from furo.language import using
-from furo.news import News, quote_exists
-from furo.whatsapp import WhatsApp, parse_event
+from nino.app import create_app
+from nino.cli import template_bodies
+from nino.config import Config
+from nino.db import Database
+from nino.flows.group import CALLED
+from nino.language import using
+from nino.news import News, quote_exists
+from nino.whatsapp import WhatsApp, parse_event
 
 
 def event(id_="wamid.1", **m):
@@ -56,8 +58,8 @@ def test_batch_and_ignored_events(cli):
 def test_tick_and_media_are_protected(cli, cfg):
     assert cli.post("/tick").status_code == 401
     assert cli.post("/tick", headers={"authorization": "Bearer t"}).status_code == 202
-    assert cli.get("/media/..%2Ffuro.db").status_code == 404
-    assert cli.get("/media/furo.db").status_code == 404
+    assert cli.get("/media/..%2Fnino.db").status_code == 404
+    assert cli.get("/media/nino.db").status_code == 404
     cfg.media.mkdir(exist_ok=True)
     (cfg.media / ("a" * 32 + ".png")).write_bytes(b"x")
     (cfg.media / ("b" * 32 + ".jpg")).write_bytes(b"x")
@@ -110,7 +112,7 @@ async def test_link_cards_use_meta_format():
 
 
 async def test_news_url_template_uses_each_locale_and_token():
-    templates = [t for t in template_bodies(None, "https://site.test/") if t["name"] == "furo_news_url"]
+    templates = [t for t in template_bodies(None, "https://site.test/") if t["name"] == "nino_news_url"]
     assert [(t["language"], t["components"][1]["buttons"][0]["text"]) for t in templates] == [
         ("en_US", "See more"), ("pt_BR", "Ver mais"),
     ]
@@ -125,7 +127,7 @@ async def test_news_url_template_uses_each_locale_and_token():
         whatsapp = WhatsApp(Config(_env_file=None), http)
         for language in ("en", "pt"):
             with using(language):
-                await whatsapp.template_link("55", "furo_news_url", ["Headline", "Summary"], "story-token")
+                await whatsapp.template_link("55", "nino_news_url", ["Headline", "Summary"], "story-token")
     assert [t["language"]["code"] for t in sent] == ["en_US", "pt_BR"]
     assert all(t["components"] == [
         {"type": "body", "parameters": [{"type": "text", "text": "Headline"}, {"type": "text", "text": "Summary"}]},
@@ -172,3 +174,16 @@ async def test_native_topic_list_and_reply(cfg):
     assert row == {"id": "hi:topic:ai", "title": "IA"}
     incoming = parse_event(event(type="interactive", interactive={"type": "list_reply", "list_reply": row}))
     assert (incoming.kind, incoming.button, incoming.text) == ("button", "hi:topic:ai", "IA")
+
+
+def test_data_from_when_the_product_was_called_furo(tmp_path):
+    cfg = Config(_env_file=None, data_dir=tmp_path)
+    assert cfg.db.name == "nino.db"
+    old = tmp_path / "furo.db"
+    db = Database(old)
+    assert cfg.db == old  # an existing database keeps its file
+    db.run("INSERT INTO messages(reader,role,text,at) VALUES('r','furo','oi','2026')")
+    db.run("INSERT INTO group_messages(grp,sender,name,text,at) VALUES('g','furo','nino','oi','2026')")
+    db = Database(old)
+    assert db.one("SELECT role FROM messages")["role"] == "nino" and db.one("SELECT sender FROM group_messages")["sender"] == "nino"
+    assert CALLED.search("furo, é verdade?") and CALLED.search("Nino, é verdade?")

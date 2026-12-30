@@ -6,10 +6,10 @@ import traceback
 
 import pytest
 
-from furo import schemas as S
-from furo.config import Config
-from furo.news import Hit, Page
-from furo.render.onboarding import PHOTOS
+from nino import schemas as S
+from nino.config import Config
+from nino.news import Hit, Page
+from nino.render.onboarding import PHOTOS
 
 PAGE = "A empresa Lumen anunciou nesta segunda que vai abrir o código do seu novo robô de cozinha para universidades brasileiras."
 PAGE2 = "Pesquisadores filmaram polvos dando socos em peixes durante caçadas em grupo no Mar Vermelho, segundo o estudo publicado."
@@ -144,24 +144,24 @@ class FakeVoice:
 
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch):
-    monkeypatch.setattr("furo.flows.onboarding.PAUSE", 0)
-    monkeypatch.setattr("furo.flows.core.PAUSE", 0)
+    monkeypatch.setattr("nino.flows.onboarding.PAUSE", 0)
+    monkeypatch.setattr("nino.flows.core.PAUSE", 0)
 
 
 @pytest.fixture(autouse=True)
 def _portuguese(monkeypatch):
     """These tests read the texts in Portuguese. tests/test_language.py covers the default, English, and the switch."""
-    monkeypatch.setattr("furo.language.DEFAULT", "pt")
+    monkeypatch.setattr("nino.language.DEFAULT", "pt")
 
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config(_env_file=None, data_dir=tmp_path, public_url="https://furo.test", kapso_webhook_secret="s", tick_secret="t", edition_hour=0)
+    return Config(_env_file=None, data_dir=tmp_path, public_url="https://nino.test", kapso_webhook_secret="s", tick_secret="t", edition_hour=0)
 
 
 @pytest.fixture
 async def n(cfg):
-    from furo.app import assemble
+    from nino.app import assemble
     async with assemble(cfg, llm=FakeLLM(), web=FakeWeb(), whatsapp=FakeWhatsApp(), voice=FakeVoice()) as core:
         core.web = core.reporter.web
         yield core

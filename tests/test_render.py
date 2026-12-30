@@ -4,11 +4,11 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from furo.agents.writer import Writer
-from furo.render import ArtworkRejected, Renderer, ready_made
-from furo.render.onboarding import PHOTOS
-from furo.render.photo import Photo, usable
-from furo.schemas import Drawing, DrawingCheck, DrawingIdeas
+from nino.agents.writer import Writer
+from nino.render import ArtworkRejected, Renderer, ready_made
+from nino.render.onboarding import PHOTOS
+from nino.render.photo import Photo, usable
+from nino.schemas import Drawing, DrawingCheck, DrawingIdeas
 
 GOOD = '<div data-logo="color" style="position:absolute;left:60px;top:50px;width:170px"></div>'
 
@@ -76,7 +76,7 @@ async def test_checked_claim_requires_quotes(r):
 
 
 async def test_dangerous_html_is_removed(r):
-    from furo.render.engine import clean_html
+    from nino.render.engine import clean_html
     s = clean_html('<img src=x onerror=a()><script>a()</script><iframe src=x></iframe><a href="javascript:a()">t</a><p onclick="a()" class="q">oi</p><svg viewBox="0 0 1 1"><image href="http://x"/><path d="M0 0"/></svg>')
     assert not any(x in s for x in ("img", "script", "iframe", "href", "onclick", "<image")) and 'class="q"' in s and "viewBox" in s
 

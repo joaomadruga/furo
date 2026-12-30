@@ -6,13 +6,13 @@ import pytest
 from PIL import Image, ImageChops, ImageSequence, ImageStat
 from test_flows import reader, says
 
-from furo import language
-from furo import schemas as S
-from furo import stories
-from furo.db import iso, now
-from furo.render import onboarding as art
-from furo.render.photo import usable
-from furo.render.stickers import STICKERS
+from nino import language
+from nino import schemas as S
+from nino import stories
+from nino.db import iso, now
+from nino.render import onboarding as art
+from nino.render.photo import usable
+from nino.render.stickers import STICKERS
 
 
 def turn(**k):
@@ -182,7 +182,7 @@ async def test_abandoned_onboarding_stays_pending_without_editions(n, drain):
 def test_old_database_gets_the_column(tmp_path):
     import sqlite3
 
-    from furo.db import Database
+    from nino.db import Database
     c = sqlite3.connect(tmp_path / "old.db")
     c.execute("CREATE TABLE readers(phone TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, name TEXT, active INTEGER NOT NULL DEFAULT 1, last_incoming TEXT, created TEXT NOT NULL)")
     c.execute("INSERT INTO readers(phone,id,created) VALUES('1','a','2026')")

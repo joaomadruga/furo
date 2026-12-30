@@ -5,10 +5,10 @@ from datetime import date
 import httpx
 from conftest import PAGE, FakeLLM, FakeWeb
 
-from furo import language
-from furo import schemas as S
-from furo.agents.reporter import Reporter
-from furo.news import Hit, News, known, outlet, split_issue
+from nino import language
+from nino import schemas as S
+from nino.agents.reporter import Reporter
+from nino.news import Hit, News, known, outlet, split_issue
 
 TODAY = date(2026, 12, 29)
 BODY = "Um parágrafo com [link](https://x.com/a?b=1) e fatos. " * 20

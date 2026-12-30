@@ -1,6 +1,6 @@
 """The streak: days in a row answering a "Manchete furada", right or wrong.
 
-It is computed from the games every time, so there is no counter to get out of step. A day when furo sent no headline to fill
+It is computed from the games every time, so there is no counter to get out of step. A day when nino sent no headline to fill
 is neutral: it neither adds nor breaks. Today never breaks it, because the day is not over."""
 from __future__ import annotations
 

@@ -4,11 +4,11 @@ from datetime import timedelta
 
 from PIL import Image
 
-from furo import photos, streak, tones
-from furo import schemas as S
-from furo.agents.photo_editor import PhotoEditor
-from furo.db import iso, now
-from furo.flows.edition import quiz_place
+from nino import photos, streak, tones
+from nino import schemas as S
+from nino.agents.photo_editor import PhotoEditor
+from nino.db import iso, now
+from nino.flows.edition import quiz_place
 
 
 def answer(db, days_ago, correct=1, kind="quiz"):

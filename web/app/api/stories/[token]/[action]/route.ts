@@ -1,11 +1,11 @@
-import { callFuro } from "@/lib/api";
+import { callNino } from "@/lib/api";
 
 const POST_ACTIONS = new Set(["visit", "quiz", "feedback", "challenge"]);
 type Params = { params: Promise<{ token: string; action: string }> };
 
 async function forward(token: string, action: string, init?: RequestInit): Promise<Response> {
   try {
-    const r = await callFuro(token, `/${action}`, init);
+    const r = await callNino(token, `/${action}`, init);
     if (r.status === 204) return new Response(null, { status: 204 });
     return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
   } catch {

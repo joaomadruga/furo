@@ -8,7 +8,7 @@
 html { background: var(--tone-0, var(--sky)); -webkit-text-size-adjust: 100%; }
 body {
   min-height: 100dvh; color: var(--ink); font: 450 1.125rem/1.6 var(--text); overflow-wrap: break-word;
-  /* The tones come from the picture of the story (furo/tones.py). Without one, the light of the brand. */
+  /* The tones come from the picture of the story (nino/tones.py). Without one, the light of the brand. */
   background: radial-gradient(75% 520px at 100% 0, var(--tone-1, #cbbbff), transparent),
     linear-gradient(var(--tone-0, var(--sky)), var(--tone-2, var(--air)) 34%, var(--tone-3, var(--butter)) 66%, var(--tone-4, #ff9277));
 }

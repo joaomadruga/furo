@@ -131,7 +131,7 @@ def lights(css: str, W: int, H: int) -> str:
 
 
 def place_photo(photo: Photo, css: str, W: int, H: int) -> tuple[str, str]:
-    """The photo through the furo hole, and the page lit by it. It leaves through the top and the right edges, and the artwork says how much of it shows with `--photo: height`, in px.
+    """The photo through the hole, and the page lit by it. It leaves through the top and the right edges, and the artwork says how much of it shows with `--photo: height`, in px.
     An artwork that does not say it has no room for a photo."""
     size = _numbers(css, "photo", 1)
     if not size:

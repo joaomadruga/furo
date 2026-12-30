@@ -1,6 +1,6 @@
 """Turns a written line into speech with Kokoro, an open model (Apache 2.0) that runs on this machine's CPU. No API, no key.
 
-`furo get-voice` downloads the model once. A voice speaks one language, so each language has its own cast."""
+`nino get-voice` downloads the model once. A voice speaks one language, so each language has its own cast."""
 from __future__ import annotations
 
 import asyncio
@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 RATE = 24_000  # mono, 16-bit
 BYTES_PER_SECOND = RATE * 2
 KBPS = 64  # 15 minutes are about 7 MB; WhatsApp accepts 16 MB
-THREADS = 4  # half of the Sprite: six are barely faster, and furo has to keep answering
+THREADS = 4  # half of the Sprite: six are barely faster, and nino has to keep answering
 SOURCE = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
 FILES = {"kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
          "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
@@ -90,7 +90,7 @@ class Kokoro:
     def _load(self) -> Any:
         if not self._model:
             if not installed(self.folder):
-                raise RuntimeError("the voice model is missing: run `furo get-voice`")
+                raise RuntimeError("the voice model is missing: run `nino get-voice`")
             import onnxruntime as rt  # slow to import, and only podcasts need it
             from kokoro_onnx import Kokoro as Model
             options = rt.SessionOptions()

@@ -35,7 +35,7 @@ class Config(BaseSettings):
     kapso_waba_id: str = ""
     kapso_base_url: str = "https://api.kapso.ai"
     kapso_graph_version: str = "v24.0"
-    # Approved templates. Empty = outside the 24h window furo holds the message and delivers it when the person writes.
+    # Approved templates. Empty = outside the 24h window nino holds the message and delivers it when the person writes.
     template_fake: str = ""
     template_followup: str = ""
     template_news_url: str = ""  # approved with SITE_URL/n/{{1}} as its URL button
@@ -45,7 +45,7 @@ class Config(BaseSettings):
     # WhatsApp groups (bridge/), on a number of their own
     groups_url: str = "http://127.0.0.1:8090"
     groups_secret: str = ""
-    group_hour: int = 19  # when furo looks for people to bring together, once a day. -1 = never on its own
+    group_hour: int = 19  # when nino looks for people to bring together, once a day. -1 = never on its own
     group_min_people: int = 2
     pinecone_api_key: str = ""
     pinecone_base_url: str = ""
@@ -58,7 +58,7 @@ class Config(BaseSettings):
     site_secret: str = ""
     whatsapp_number: str = ""  # the number readers write to, for the way back from the page
     data_dir: Path = Path("data")
-    voice_dir: Path = Path("data/voice")  # the Kokoro model, from `furo get-voice`
+    voice_dir: Path = Path("data/voice")  # the Kokoro model, from `nino get-voice`
     timezone: str = "America/Sao_Paulo"
     edition_hour: int = 8
     allowed_readers: str = ""  # phone numbers separated by commas; empty = anyone
@@ -69,7 +69,8 @@ class Config(BaseSettings):
 
     @property
     def db(self) -> Path:
-        return self.data_dir / "furo.db"
+        old = self.data_dir / "furo.db"  # from when the product was called furo: the data stays where it is
+        return old if old.exists() else self.data_dir / "nino.db"
 
     @property
     def media(self) -> Path:

@@ -1,7 +1,7 @@
 import json
 
-from furo import schemas as S
-from furo.whatsapp import Incoming
+from nino import schemas as S
+from nino.whatsapp import Incoming
 
 PHONE = "5583999990000"
 
@@ -109,7 +109,7 @@ async def test_not_worth_checking_becomes_conversation(n, drain):
     says(n, "bom dia " + "com muita paz e alegria " * 20)
     await drain(n)
     assert len(asked) == 2 and n.whatsapp.sent == [] and not n.db.one("SELECT * FROM fact_checks")
-    n.db.enqueue("check_claim", r["id"], {"text": "bom dia", "asked": True})  # requested by Furo: no going around in circles
+    n.db.enqueue("check_claim", r["id"], {"text": "bom dia", "asked": True})  # requested by nino: no going around in circles
     await drain(n)
     assert len(asked) == 2 and n.whatsapp.kinds() == ["text"]
 
@@ -147,7 +147,7 @@ async def test_outside_window_holds_and_delivers_later(n, drain):
 
 
 async def test_template_links_outside_window(n, drain):
-    n.cfg.template_news_url = "furo_news_url"
+    n.cfg.template_news_url = "nino_news_url"
     await onboard(n, drain)
     n.whatsapp.sent.clear()
     n.db.run("UPDATE editions SET status='making'")
@@ -159,7 +159,7 @@ async def test_template_links_outside_window(n, drain):
     assert n.whatsapp.kinds() == ["template_link", "template_link"]
     for (_, args, _), row in zip(n.whatsapp.sent, n.db.all("SELECT token,data,sent FROM stories ORDER BY position"), strict=True):
         data = json.loads(row["data"])
-        assert args == ("furo_news_url", [data["headline"], data["summary"]], row["token"]) and row["sent"]
+        assert args == ("nino_news_url", [data["headline"], data["summary"]], row["token"]) and row["sent"]
     assert not n.db.window_open(reader(n)["id"])
     says(n, "Ler agora", "button", button="open:news")
     await drain(n)
@@ -241,7 +241,7 @@ async def test_old_events_never_become_news(n):
 async def test_known_outlets_come_first(n):
     from conftest import PAGE, PAGE2
 
-    from furo.news import Hit, known
+    from nino.news import Hit, known
     assert known("https://www.gov.br/x") and known("https://science.nasa.gov/x") and known("https://www1.folha.uol.com.br/x") and known("https://web.mit.edu/x")
     assert not known("https://karlobag.eu/x") and not known("https://fakeg1.globo.com.evil.net/x") and not known("https://notbbc.com/x")
     pages = {"https://obscure.net/1": PAGE, "https://bbc.com/1": PAGE, "https://reuters.com/2": PAGE2}

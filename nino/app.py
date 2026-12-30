@@ -69,13 +69,13 @@ def create_app(cfg: Config | None = None, **parts) -> FastAPI:
                 l.cancel()
             await asyncio.gather(*loops, return_exceptions=True)
 
-    app = FastAPI(title="furo", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="nino", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.cfg = cfg
     site.mount(app)
 
     @app.get("/")
     async def root():
-        return {"furo": "awake"}
+        return {"nino": "awake"}
 
     @app.post("/webhook")
     async def webhook(req: Request):

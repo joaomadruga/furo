@@ -9,7 +9,7 @@ type Props = { params: Promise<{ token: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const story = await getStory((await params).token);
-  return story ? { title: `${texts(story.language).fake} | furo` } : {};
+  return story ? { title: `${texts(story.language).fake} | nino` } : {};
 }
 
 export default async function ChallengePage({ params }: Props) {
@@ -20,7 +20,7 @@ export default async function ChallengePage({ params }: Props) {
   return (
     <main className="page" lang={t.locale}>
       <header className="top">
-        <img src="/logo.svg" alt="furo" width={112} height={49} />
+        <img src="/logo.svg" alt="nino" width={112} height={40} />
       </header>
       <h1>{t.fake}</h1>
       <Challenge token={token} language={story.language} />

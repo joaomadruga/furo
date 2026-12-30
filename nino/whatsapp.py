@@ -39,7 +39,7 @@ def parse_event(d: dict) -> Incoming | None:
     """Accepts Kapso's v2 format. Returns None for anything that is not an incoming message."""
     m, conversation = d.get("message") or {}, d.get("conversation") or {}
     k = m.get("kapso") or {}
-    # the number also lives in the WhatsApp Business app: what is typed there and its old history are not for furo
+    # the number also lives in the WhatsApp Business app: what is typed there and its old history are not for nino
     if not m.get("id") or k.get("direction", "inbound") != "inbound" or k.get("origin") in ("business_app", "history_sync"):
         return None
     phone = "".join(c for c in str(m.get("from") or conversation.get("phone_number") or "") if c.isdigit())

@@ -1,4 +1,4 @@
-"""Someone left a phone number on the site. furo writes first, which Meta only allows with an approved template.
+"""Someone left a phone number on the site. nino writes first, which Meta only allows with an approved template.
 
 Anyone can type anyone's number: one invitation a day per phone, a daily limit, and a "Não fui eu" button that stops everything.
 """
@@ -74,5 +74,5 @@ async def invite(n: "Core", phone: str) -> Outcome:
         # their answer will come from this id, not always the number they typed
         contact = (r.get("contacts") or [{}])[0].get("wa_id")
         reader, _ = n.db.reader(contact or phone)
-    n.db.say(reader["id"], "furo", tr(*INVITATION))
+    n.db.say(reader["id"], "nino", tr(*INVITATION))
     return "sent"

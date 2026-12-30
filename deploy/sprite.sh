@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Deploys furo to a Sprite. Safe to run again: it updates the code and keeps the data.
+# Deploys nino to a Sprite. Safe to run again: it updates the code and keeps the data.
 # Usage: deploy/sprite.sh ORG NAME
 # Without a local .env (as in GitHub Actions) the settings already on the Sprite stay as they are.
 set -euo pipefail
+# The folder on the Sprite is still ~/furo, the old name: the data, the .env and the alarm clock live there.
 org=${1:?usage: deploy/sprite.sh ORG NAME}; name=${2:?usage: deploy/sprite.sh ORG NAME}
 cd "$(dirname "$0")/.."
 command -v fly >/dev/null || fly() { flyctl "$@"; }  # GitHub's runner only has flyctl
@@ -18,8 +19,8 @@ fi
 [ -n "$url" ] || { echo "Could not find the Sprite's URL. The first deploy runs from a machine that has .env."; exit 1; }
 
 echo "── code"
-COPYFILE_DISABLE=1 tar czf - --exclude __pycache__ --exclude .DS_Store --exclude node_modules --exclude .env pyproject.toml uv.lock furo bridge |
-  fly sprites exec "${on[@]}" --stdin -- sh -c 'mkdir -p "$HOME/furo" && cd "$HOME/furo" && rm -rf furo && tar xzf -'
+COPYFILE_DISABLE=1 tar czf - --exclude __pycache__ --exclude .DS_Store --exclude node_modules --exclude .env pyproject.toml uv.lock nino bridge |
+  fly sprites exec "${on[@]}" --stdin -- sh -c 'mkdir -p "$HOME/furo" && cd "$HOME/furo" && rm -rf furo nino && tar xzf -'
 
 if [ -f .env ]; then
   echo "── settings (PUBLIC_URL is the Sprite's; Firecrawl and Pinecone go through connectors, so their keys stay here)"
@@ -35,10 +36,10 @@ fly sprites exec "${on[@]}" --no-stdin --timeout 15m -- sh -lc '
   command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
   uv sync --frozen --no-dev
   uv run --no-sync playwright install --with-deps chromium
-  uv run --no-sync furo get-voice
-  uv run --no-sync furo doctor || true
+  uv run --no-sync nino get-voice
+  uv run --no-sync nino doctor || true
   # The Sprite URL goes to the service named "http"
-  sprite-env service register http --port 8080 --protocol http --cwd "$HOME/furo" -- "$HOME/furo/.venv/bin/furo" serve --port 8080
+  sprite-env service register http --port 8080 --protocol http --cwd "$HOME/furo" -- "$HOME/furo/.venv/bin/nino" serve --port 8080
   sprite-env service restart http
   # Groups run only after a number is linked (bridge/README.md). The bridge gets its own secret and no other key.
   if [ -f data/groups/session/creds.json ]; then
@@ -59,6 +60,6 @@ fi
 echo "── check"
 curl -fsS --max-time 70 --retry 5 --retry-all-errors "$url/"
 echo
-echo "furo is live at $url"
-echo "First deploy? Connect WhatsApp: fly sprites exec ${on[*]} -- sh -c 'cd ~/furo && .venv/bin/furo register-webhook'"
-echo "And set FURO_API_URL=$url in Vercel, then redeploy the site."
+echo "nino is live at $url"
+echo "First deploy? Connect WhatsApp: fly sprites exec ${on[*]} -- sh -c 'cd ~/furo && .venv/bin/nino register-webhook'"
+echo "And set NINO_API_URL=$url in Vercel, then redeploy the site."

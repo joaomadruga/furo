@@ -1,7 +1,7 @@
 # Photos of the welcome
 
 Real photos from Wikimedia Commons, with the credit printed in the picture. They are cropped to fit the hole and never retouched.
-To change one, replace the file and its entry in `furo/render/onboarding.py`, then run `uv run furo render-onboarding`.
+To change one, replace the file and its entry in `nino/render/onboarding.py`, then run `uv run nino render-onboarding`.
 
 | File | What it shows | Credit | License |
 |---|---|---|---|

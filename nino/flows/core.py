@@ -16,7 +16,7 @@ from langchain_core.messages import HumanMessage
 
 from ..agents.archivist import Archivist
 from ..agents.checker import Checker
-from ..agents.furo import Context, converse, create_furo
+from ..agents.nino import Context, converse, create_nino
 from ..agents.host import Host
 from ..agents.mediator import Mediator
 from ..agents.writer import Writer
@@ -84,7 +84,7 @@ class Core:
         if not text:
             return
         await self.whatsapp.text(reader["phone"], text)
-        self.db.say(reader["id"], "furo", text)
+        self.db.say(reader["id"], "nino", text)
 
     async def show(self, reader: dict, text: str, urls: list[tuple[str, str]], image: str | None = None) -> None:
         """A message with its links as buttons. urls: (address, text of its message). The first one goes with `text`, under the image;
@@ -113,7 +113,7 @@ class Core:
             except httpx.HTTPStatusError as ex:
                 log.warning("link button refused (%s): sending the message without the URL", ex.response.status_code)
                 await plain(body or tr("the link is unavailable right now.", "o link está indisponível agora."))
-        self.db.say(reader["id"], "furo", said)
+        self.db.say(reader["id"], "nino", said)
         for url, t in urls[1:]:
             await asyncio.sleep(PAUSE)
             try:
@@ -254,7 +254,7 @@ class Core:
         return len(s) > 280 or (s.startswith("http") and len(s.split()) == 1)
 
     async def converse(self, reader: dict) -> None:
-        agent = self._agents.get(language.current()) or self._agents.setdefault(language.current(), create_furo(self.llm.chat("agent"), self.memory.store))
+        agent = self._agents.get(language.current()) or self._agents.setdefault(language.current(), create_nino(self.llm.chat("agent"), self.memory.store))
         await interest.refresh(self.db, self.memory, reader["id"])
         with costs.step("agent", "Conversation"):
             r, opened = await converse(agent, Context(reader["id"], self), self.db.conversation(reader["id"]))

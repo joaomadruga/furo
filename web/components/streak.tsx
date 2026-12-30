@@ -5,7 +5,7 @@ import { burst, buzz, calm, paper } from "@/lib/burst";
 import { texts, type Language } from "@/lib/texts";
 import type { Streak } from "@/lib/types";
 
-const EVENT = "furo:streak";
+const EVENT = "nino:streak";
 export const announce = (s: Streak) => window.dispatchEvent(new CustomEvent<Streak>(EVENT, { detail: s }));
 
 /** The count at the top of the page. */

@@ -1,6 +1,6 @@
 """A group conversation, from the invitation to the summary.
 
-The Mediator suggests a move; the limits on how often furo speaks are here, in code, because a prompt alone drifts into answering everyone.
+The Mediator suggests a move; the limits on how often nino speaks are here, in code, because a prompt alone drifts into answering everyone.
 inviting → open (the second person joined, or one waited a few minutes) → closed.
 """
 from __future__ import annotations
@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 MAX_PEOPLE = 10
-PAUSE = 8  # seconds of silence before furo reads what was said
-GAP_MESSAGES, GAP_SECONDS = 6, 90  # between two times furo speaks on its own
+PAUSE = 8  # seconds of silence before nino reads what was said
+GAP_MESSAGES, GAP_SECONDS = 6, 90  # between two times nino speaks on its own
 QUIET_MINUTES = 8
 WATCH_MINUTES = 5  # each look also keeps the Sprite awake
 LASTS = timedelta(hours=1)
@@ -48,7 +48,7 @@ def _clean(text: str, limit: int) -> str:
 
 async def _say(n: "Core", id_: str, text: str) -> None:
     await n.groups.say(id_, text)
-    n.db.run("INSERT INTO group_messages(grp,sender,name,text,at) VALUES(?,'furo','nino',?,?)", id_, text, iso(now()))
+    n.db.run("INSERT INTO group_messages(grp,sender,name,text,at) VALUES(?,'nino','nino',?,?)", id_, text, iso(now()))
 
 
 # ── invitation ──
@@ -140,8 +140,8 @@ async def open_(n: "Core", id_: str) -> None:
 
 
 def may_speak(messages: list[dict]) -> bool:
-    """On its own, furo waits for enough people to talk and for some time to pass."""
-    last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i]["sender"] == "furo"), None)
+    """On its own, nino waits for enough people to talk and for some time to pass."""
+    last = next((i for i in range(len(messages) - 1, -1, -1) if messages[i]["sender"] == "nino"), None)
     if last is None:
         return len(messages) >= GAP_MESSAGES
     return len(messages) - 1 - last >= GAP_MESSAGES and messages[last]["at"] <= iso(now() - timedelta(seconds=GAP_SECONDS))
@@ -149,7 +149,7 @@ def may_speak(messages: list[dict]) -> bool:
 
 async def turn(n: "Core", id_: str, message: int, called: bool) -> None:
     g, messages = _get(n, id_), _messages(n, id_)
-    if not g or g["status"] != "open" or not messages or messages[-1]["sender"] == "furo":
+    if not g or g["status"] != "open" or not messages or messages[-1]["sender"] == "nino":
         return
     if not called and messages[-1]["rowid"] != message:
         return  # they are still writing: the last message brings its own turn
@@ -158,7 +158,7 @@ async def turn(n: "Core", id_: str, message: int, called: bool) -> None:
     if t.move == "silent" or not (free or t.move == "moderate" or (called and t.move in ("answer", "check"))):
         return log.info("group: silent (%s)", t.move)
     if t.move == "answer" and not called:
-        return log.info("group: nobody asked furo")
+        return log.info("group: nobody asked nino")
     await _do(n, g, t, called)
 
 
@@ -191,7 +191,7 @@ async def watch(n: "Core", id_: str) -> None:
         return await close(n, g)
     else:
         messages = _messages(n, id_)
-        if messages[-1]["sender"] != "furo" and messages[-1]["at"] <= iso(now() - timedelta(minutes=QUIET_MINUTES)):
+        if messages[-1]["sender"] != "nino" and messages[-1]["at"] <= iso(now() - timedelta(minutes=QUIET_MINUTES)):
             t = await n.mediator.turn(g["question"], messages, "nobody has written for a while")
             if t.move == "bridge":
                 await _do(n, g, t, False)
@@ -200,7 +200,7 @@ async def watch(n: "Core", id_: str) -> None:
 
 async def close(n: "Core", g: dict) -> None:
     messages = _messages(n, g["id"], 200)
-    talked = len({m["sender"] for m in messages} - {"furo"})
+    talked = len({m["sender"] for m in messages} - {"nino"})
     text = await n.mediator.summary(g["question"], messages) if talked > 1 else tr("Time is up. Thanks for coming.", "Deu a hora. Obrigado por virem.")
     await _say(n, g["id"], text)
     n.db.run("UPDATE groups SET status='closed' WHERE id=?", g["id"])

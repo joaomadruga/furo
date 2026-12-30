@@ -12,7 +12,7 @@ type Props = { params: Promise<{ token: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const story = await getStory((await params).token);
-  return story ? { title: `${story.headline} | furo`, description: story.summary } : {};
+  return story ? { title: `${story.headline} | nino`, description: story.summary } : {};
 }
 
 /** The browser's own bar takes the light of the picture too. */
@@ -39,7 +39,7 @@ export default async function StoryPage({ params }: Props) {
       {story.tones && <style>{`:root{${story.tones.map((c, i) => `--tone-${i}:${c}`).join(";")}}`}</style>}
       <Tracker token={token} words={story.article.join(" ").split(/\s+/).length} />
       <header className="top">
-        <img src="/logo.svg" alt="furo" width={112} height={49} />
+        <img src="/logo.svg" alt="nino" width={112} height={40} />
         <StreakBadge initial={story.streak} language={story.language} />
       </header>
       <article id="article">

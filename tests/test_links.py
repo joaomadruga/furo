@@ -4,7 +4,7 @@ import httpx
 import pytest
 from test_flows import says
 
-from furo import links
+from nino import links
 
 
 @pytest.mark.parametrize("text,clean,urls", [
@@ -35,8 +35,8 @@ def test_every_link_says_what_it_opens():
 
 async def test_one_button_per_source(n):
     r, _ = n.db.reader("5511999990000")
-    await n.show(r, "*Falso.* Não vai.", [("https://a.com/1", ""), ("https://b.com/2", "Outra fonte:"), ("https://a.com/1", "de novo")], "https://furo.test/i.png")
-    assert [s[1] for s in n.whatsapp.sent] == [("*Falso.* Não vai.", "Ler em a.com", "https://a.com/1", "https://furo.test/i.png"),
+    await n.show(r, "*Falso.* Não vai.", [("https://a.com/1", ""), ("https://b.com/2", "Outra fonte:"), ("https://a.com/1", "de novo")], "https://nino.test/i.png")
+    assert [s[1] for s in n.whatsapp.sent] == [("*Falso.* Não vai.", "Ler em a.com", "https://a.com/1", "https://nino.test/i.png"),
                                                ("Outra fonte:", "Ler em b.com", "https://b.com/2")]
     assert "https://b.com/2" in n.db.conversation(r["id"])[-1]["text"]
 
@@ -47,7 +47,7 @@ async def test_refused_button_keeps_urls_out_of_text(n):
     async def refuse(*a):
         raise httpx.HTTPStatusError("no", request=httpx.Request("POST", "https://x"), response=httpx.Response(400))
     n.whatsapp.link = refuse
-    await n.show(r, "Oi\nhttps://b.com/rumor", [("https://a.com/1", "")], "https://furo.test/i.png")
+    await n.show(r, "Oi\nhttps://b.com/rumor", [("https://a.com/1", "")], "https://nino.test/i.png")
     assert n.whatsapp.sent[0][0] == "image" and n.whatsapp.sent[0][1][1] == "Oi"
     assert "https://b.com/rumor" not in n.db.conversation(r["id"])[-1]["text"]
 

@@ -1,4 +1,4 @@
-"""Host: receives a new reader. Works only during onboarding, then hands the reader over to Furo."""
+"""Host: receives a new reader. Works only during onboarding, then hands the reader over to nino."""
 from __future__ import annotations
 
 from ..llm import LLM

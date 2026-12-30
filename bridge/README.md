@@ -10,4 +10,4 @@ the number can be banned at any time. Use a number that belongs to nino, never y
 3. Move `data/groups` to the Sprite, in `~/furo/data/groups`, and deploy. The folder gives full access to the account: treat it as a password,
    and never run the same session in two places.
 
-The bridge only reads the groups it created. `furo start-group "space exploration" PHONE PHONE` invites readers to a new one.
+The bridge only reads the groups it created. `nino start-group "space exploration" PHONE PHONE` invites readers to a new one.

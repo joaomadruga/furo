@@ -1,16 +1,16 @@
-"""furo commands.
+"""nino commands.
 
-  furo serve                  start the server
-  furo doctor                 say what is missing, without showing keys
-  furo simulate               talk in the terminal, without WhatsApp
-  furo costs [--days 7]       what OpenAI cost, by day, model, step and task
-  furo match-groups [--send]  who Pinecone would bring together now, and invite them
-  furo start-group TOPIC PHONES   invite these readers to a group about a subject
-  furo render-onboarding      redraw the pictures a new reader gets
-  furo get-voice              download the model that speaks the podcasts (350 MB)
-  furo test-carousel PHONE    send a test carousel through Kapso
-  furo register-webhook       connect Kapso to PUBLIC_URL
-  furo create-templates       ask Meta for the templates used outside the 24h window
+  nino serve                  start the server
+  nino doctor                 say what is missing, without showing keys
+  nino simulate               talk in the terminal, without WhatsApp
+  nino costs [--days 7]       what OpenAI cost, by day, model, step and task
+  nino match-groups [--send]  who Pinecone would bring together now, and invite them
+  nino start-group TOPIC PHONES   invite these readers to a group about a subject
+  nino render-onboarding      redraw the pictures a new reader gets
+  nino get-voice              download the model that speaks the podcasts (350 MB)
+  nino test-carousel PHONE    send a test carousel through Kapso
+  nino register-webhook       connect Kapso to PUBLIC_URL
+  nino create-templates       ask Meta for the templates used outside the 24h window
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ async def _doctor() -> int:
     if not c.template_welcome:
         print("info  TEMPLATE_WELCOME is empty: who leaves a number on the site is asked to write first")
     from . import voice
-    line("voice", voice.installed(c.voice_dir), "run `furo get-voice`, or the podcasts will not be recorded")
+    line("voice", voice.installed(c.voice_dir), "run `nino get-voice`, or the podcasts will not be recorded")
     from .render import Renderer, ready_made
     r = Renderer()
     try:
@@ -80,21 +80,21 @@ class TerminalWhatsApp:
             print(f"   ({len(self.ids)}) {t}")
 
     async def mark_read(self, id_): ...
-    async def text(self, phone, text): print(f"\nfuro: {text}")
-    async def sticker(self, phone, url): print(f"\nfuro: {self._img(url).replace('image', 'sticker', 1)}")
-    async def audio(self, phone, url): print(f"\nfuro: {self._img(url).replace('image', 'audio', 1)}")
-    async def image(self, phone, url, caption): print(f"\nfuro: {self._img(url)}\n{caption}")
+    async def text(self, phone, text): print(f"\nnino: {text}")
+    async def sticker(self, phone, url): print(f"\nnino: {self._img(url).replace('image', 'sticker', 1)}")
+    async def audio(self, phone, url): print(f"\nnino: {self._img(url).replace('image', 'audio', 1)}")
+    async def image(self, phone, url, caption): print(f"\nnino: {self._img(url)}\n{caption}")
 
     async def buttons(self, phone, text, bs, image=None):
-        print(f"\nfuro: {self._img(image) + chr(10) if image else ''}{text}")
+        print(f"\nnino: {self._img(image) + chr(10) if image else ''}{text}")
         self._options(bs)
 
     async def topic_list(self, phone, text, button, topics):
-        print(f"\nfuro: {text}\n   [{button}]")
+        print(f"\nnino: {text}\n   [{button}]")
         self._options(topics)
 
     async def carousel(self, phone, text, cards):
-        print(f"\nfuro: {text}")
+        print(f"\nnino: {text}")
         for c in cards:
             print("  ", self._img(c["image"]), c.get("text", ""))
             if c.get("url"):
@@ -103,7 +103,7 @@ class TerminalWhatsApp:
                 self._options(c.get("buttons") or [(c["id"], c["button"])])
 
     async def link(self, phone, text, button, url, image=None):
-        print(f"\nfuro: {self._img(image) + chr(10) if image else ''}{text}\n   [{button}] {url}")
+        print(f"\nnino: {self._img(image) + chr(10) if image else ''}{text}\n   [{button}] {url}")
 
 
 async def _simulate() -> int:
@@ -115,7 +115,7 @@ async def _simulate() -> int:
     whatsapp = TerminalWhatsApp(c.media)
     async with assemble(c, whatsapp=whatsapp) as n:
         t = asyncio.create_task(work(n))
-        print("Write to furo. A number taps that button. `fwd: text` forwards a message. Ctrl+D exits.")
+        print("Write to nino. A number taps that button. `fwd: text` forwards a message. Ctrl+D exits.")
         try:
             while True:
                 s = (await asyncio.to_thread(input, "\nyou: ")).strip()
@@ -192,15 +192,15 @@ def template_bodies(handle: str | None, site_url: str = "") -> list[dict]:
 def _bodies(handle: str | None, site_url: str) -> list[dict]:
     from .flows import edition, signup
     from .language import tr
-    out = [{"name": "furo_followup", "category": "UTILITY", "components": [
+    out = [{"name": "nino_followup", "category": "UTILITY", "components": [
         {"type": "BODY", "text": tr("You asked me to check: {{1}}. Now I have an answer. Tap to see it.", "Você pediu para eu apurar: {{1}}. Agora tenho uma resposta. Toque para ver."),
          "example": {"body_text": [[tr("The airport will close until Friday", "O aeroporto vai fechar até sexta-feira")]]}},
         {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr("See the answer", "Ver resposta")}]}]},
-        {"name": "furo_welcome", "category": "MARKETING", "components": [
+        {"name": "nino_welcome", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr(*signup.INVITATION)},
             {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr(*t)} for _, t in signup.INVITATION_BUTTONS]}]}]
     if site_url.startswith("https://"):
-        out.append({"name": "furo_news_url", "category": "MARKETING", "components": [
+        out.append({"name": "nino_news_url", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr("Your news today\n\n*{{1}}*\n{{2}}\n\nRead more on nino.",
                                         "Sua notícia de hoje\n\n*{{1}}*\n{{2}}\n\nLeia mais no nino."),
              "example": {"body_text": [list(tr(
@@ -211,7 +211,7 @@ def _bodies(handle: str | None, site_url: str) -> list[dict]:
                                               "url": f"{site_url.rstrip('/')}/n/{{{{1}}}}",
                                               "example": ["examplestorytoken"]}]}]})
     if handle:
-        out.append({"name": "furo_spot_the_fake", "category": "MARKETING", "components": [
+        out.append({"name": "nino_spot_the_fake", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr(*edition.FAKE_TEXT).replace("*", "")},
             {"type": "CAROUSEL", "cards": [{"components": [
                 {"type": "HEADER", "format": "IMAGE", "example": {"header_handle": [handle]}},
@@ -270,15 +270,15 @@ async def _templates(handle: str | None) -> int:
             error |= not r.is_success
             print(f"{t['name']} ({t['language']}): {r.json().get('status', 'sent') if r.is_success else f'refused ({r.status_code}) {r.text[:400]}'}")
     if not handle:
-        print("furo_spot_the_fake was not created: Meta requires a sample image. See Templates in the README.")
+        print("nino_spot_the_fake was not created: Meta requires a sample image. See Templates in the README.")
     if not c.site_url.startswith("https://"):
-        print("furo_news_url was not created: set SITE_URL to the public HTTPS address of the site.")
-    print("Once approved, set TEMPLATE_FOLLOWUP=furo_followup, TEMPLATE_NEWS_URL=furo_news_url, TEMPLATE_WELCOME=furo_welcome and TEMPLATE_FAKE=furo_spot_the_fake in .env.")
+        print("nino_news_url was not created: set SITE_URL to the public HTTPS address of the site.")
+    print("Once approved, set TEMPLATE_FOLLOWUP=nino_followup, TEMPLATE_NEWS_URL=nino_news_url, TEMPLATE_WELCOME=nino_welcome and TEMPLATE_FAKE=nino_spot_the_fake in .env.")
     return int(error)
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="furo", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(prog="nino", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = p.add_subparsers(dest="cmd", required=True)
     a = s.add_parser("serve")
     a.add_argument("--port", type=int, default=8080)
@@ -299,7 +299,7 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # URLs may carry keys
     if x.cmd == "serve":
         import uvicorn
-        uvicorn.run("furo.app:create_app", factory=True, host="0.0.0.0", port=x.port, access_log=False)
+        uvicorn.run("nino.app:create_app", factory=True, host="0.0.0.0", port=x.port, access_log=False)
         return
     if x.cmd == "simulate":
         logging.getLogger().setLevel(logging.WARNING)

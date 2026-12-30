@@ -1,4 +1,4 @@
-"""Forward it and furo checks it. Unconfirmed claims stay open, and furo comes back when there is an answer."""
+"""Forward it and nino checks it. Unconfirmed claims stay open, and nino comes back when there is an answer."""
 from __future__ import annotations
 
 import json
@@ -60,7 +60,7 @@ async def _open_link(n: "Core", text: str) -> str:
 
 
 async def _not_worth_it(n: "Core", reader: dict, text: str, asked: bool) -> None:
-    if asked:  # Furo itself asked for the check: handing it back would go around in circles
+    if asked:  # nino itself asked for the check: handing it back would go around in circles
         return await n.tell(reader, tr("On second thought, there is no fact here that a source could settle. If I missed something, tell me what the doubt is.",
                                           "Pensei melhor: aqui não tem um fato que uma fonte possa confirmar ou desmentir. Se eu perdi alguma coisa, me diga qual é a dúvida."))
     async with n.lock(reader["id"]):

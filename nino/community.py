@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .flows.core import Core
 
 log = logging.getLogger(__name__)
-INDEX = "furo-interests"
+INDEX = "furo-interests"  # the old name: Pinecone cannot rename an index, and a new one would start empty
 MODEL, DIMENSION = "text-embedding-3-large", 3072
 # Measured on 22 interests in both languages. Bare words do not separate subjects ("culinária" lands near "economia"), and Pinecone's own
 # models did worse. With this sentence, every pair on different subjects stayed under 0.67.
@@ -112,7 +112,7 @@ async def sync(n: "Core") -> bool:
 
 
 async def find(n: "Core") -> tuple[str, list[str]] | None:
-    """The subject that brings the most people together today, among those furo can write to and has not invited lately."""
+    """The subject that brings the most people together today, among those nino can write to and has not invited lately."""
     rested = iso(now() - REST)
     free = [r for r in n.db.all("SELECT * FROM readers WHERE active=1 AND onboarding_status='done'")
             if n.db.window_open(r["id"]) and not n.db.one("SELECT 1 FROM group_invites WHERE reader=? AND at>?", r["id"], rested)]

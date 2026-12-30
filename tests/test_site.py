@@ -9,11 +9,11 @@ from langchain_core.messages import AIMessage
 from test_agent import ScriptedModel, call
 from test_flows import onboard, reader, says
 
-from furo import interest, schemas, stories
-from furo.flows import edition
-from furo.app import create_app
-from furo.flows import signup
-from furo.whatsapp import Incoming
+from nino import interest, schemas, stories
+from nino.flows import edition
+from nino.app import create_app
+from nino.flows import signup
+from nino.whatsapp import Incoming
 
 AUTH = {"authorization": "Bearer site"}
 
@@ -125,7 +125,7 @@ async def test_received_stories_become_files_the_agent_can_grep(n, drain):
 
 
 def story(edition, tag, **k):
-    from furo.db import iso, now
+    from nino.db import iso, now
     return {"topic": "tecnologia", "tags": [tag], "sent": iso(now()), "edition": edition, "feedback": None, "feedback_at": None, "finished": 0, "asked": 0,
             "quiz": None, "source": 0, "bounced": False, "opens": 0, "edition_opened": False, **k}
 
@@ -242,9 +242,9 @@ def test_mobile():
 async def test_number_left_on_the_site_starts_the_welcome(n, drain):
     phone = "5583999990000"
     assert await signup.invite(n, phone) == "write" and not n.whatsapp.sent  # no template: only they can start
-    n.cfg.template_welcome = "furo_welcome"
+    n.cfg.template_welcome = "nino_welcome"
     assert await signup.invite(n, phone) == "sent" and await signup.invite(n, phone) == "sent"
-    assert [(k, a) for k, a, _ in n.whatsapp.sent] == [("template_text", ("furo_welcome", [], "hi:start", "hi:no"))]  # once a day
+    assert [(k, a) for k, a, _ in n.whatsapp.sent] == [("template_text", ("nino_welcome", [], "hi:start", "hi:no"))]  # once a day
     assert not n.tick()["editions"]
     n.receive(Incoming(phone=phone, id="a", kind="button", text="Vamos", button="hi:start"), "a")
     await drain(n)
@@ -260,7 +260,7 @@ async def test_number_left_on_the_site_starts_the_welcome(n, drain):
 async def test_signup_uses_the_id_whatsapp_knows(n, monkeypatch):
     async def template(*a):
         return {"contacts": [{"wa_id": "558399990000"}]}
-    n.cfg.template_welcome = "furo_welcome"
+    n.cfg.template_welcome = "nino_welcome"
     monkeypatch.setattr(n.whatsapp, "template_text", template, raising=False)
     assert await signup.invite(n, "5583999990000") == "sent"
     assert n.db.one("SELECT phone FROM readers")["phone"] == "558399990000"

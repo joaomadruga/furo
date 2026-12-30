@@ -6,9 +6,9 @@ from threading import Thread
 import pytest
 from langchain_core.messages import HumanMessage
 
-from furo import schemas as S
-from furo.config import Config
-from furo.llm import REASONING_HEADROOM, OpenAI
+from nino import schemas as S
+from nino.config import Config
+from nino.llm import REASONING_HEADROOM, OpenAI
 
 
 def answer(text):

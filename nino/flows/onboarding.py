@@ -92,7 +92,7 @@ def waiting(n: "Core", reader: str) -> bool:
 async def start(n: "Core", reader: dict) -> None:
     image = None if await _sticker(n, reader, "hello") else picture(n, "hello")
     await n.whatsapp.buttons(reader["phone"], tr(*HELLO), [_language_button()], image)
-    n.db.say(reader["id"], "furo", tr(*HELLO))
+    n.db.say(reader["id"], "nino", tr(*HELLO))
     await asyncio.sleep(PAUSE)
     await _subjects(n, reader)
     n.db.run("INSERT OR IGNORE INTO onboarding(reader,step,started) VALUES(?,?,?)", reader["id"], "topics", iso(now()))
@@ -109,14 +109,14 @@ async def _subjects(n: "Core", reader: dict) -> None:
         await n.whatsapp.topic_list(reader["phone"], text, tr(*PICK), rows)
     except httpx.HTTPStatusError:
         await n.whatsapp.buttons(reader["phone"], text, rows[-3:])
-    n.db.say(reader["id"], "furo", text)
+    n.db.say(reader["id"], "nino", text)
 
 
 async def switch(n: "Core", reader: dict, code: str) -> None:
     n.db.set_language(reader["id"], code)
     language.use(code)
     await n.whatsapp.buttons(reader["phone"], tr(*SWITCHED), [_language_button()])
-    n.db.say(reader["id"], "furo", tr(*SWITCHED))
+    n.db.say(reader["id"], "nino", tr(*SWITCHED))
     if pending(n, reader["id"]) and _row(n, reader["id"]):
         await asyncio.sleep(PAUSE)
         await _subjects(n, reader)

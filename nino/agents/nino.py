@@ -1,4 +1,4 @@
-"""Furo: the conversation agent, built on deepagents. Reads memory as files and reaches the others through tools."""
+"""nino: the conversation agent, built on deepagents. Reads memory as files and reaches the others through tools."""
 from __future__ import annotations
 
 from typing import Literal
@@ -84,12 +84,12 @@ async def get_score(runtime: ToolRuntime[Context]) -> str:
     return json.dumps({"right": a, "played": t, "streak_days": s["days"], "best_streak": s["best"], "answered_today": s["today"]})
 
 
-def create_furo(model: Any, store: Any) -> Any:
+def create_nino(model: Any, store: Any) -> Any:
     """Its prompt carries the current language, so there is one agent per language."""
     return create_deep_agent(
         model=model,
         tools=[search_news, check_claim, send_game, send_edition, set_interest, set_language, get_score],
-        system_prompt=language.prompt(prompts.FURO),
+        system_prompt=language.prompt(prompts.NINO),
         context_schema=Context,
         backend=CompositeBackend(default=StateBackend(), routes={
             "/memories/": StoreBackend(namespace=lambda rt: namespace(rt.context.reader), store=store)}),
@@ -97,7 +97,7 @@ def create_furo(model: Any, store: Any) -> Any:
         permissions=[FilesystemPermission(operations=["write"], paths=["/memories/**"], mode="deny")],
         middleware=[ToolCallLimitMiddleware(run_limit=10, exit_behavior="continue")],
         store=store,
-        name="furo",
+        name="nino",
     )
 
 

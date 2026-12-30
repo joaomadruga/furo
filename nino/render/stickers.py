@@ -1,5 +1,5 @@
 """Animated Peek stickers for the welcome, moved by the engine of the brand book (assets/peek.js, copied without changes).
-Drawn once with `furo render-onboarding`: WebP, 512×512, under 500 KB and 10 seconds (WhatsApp's limits)."""
+Drawn once with `nino render-onboarding`: WebP, 512×512, under 500 KB and 10 seconds (WhatsApp's limits)."""
 from __future__ import annotations
 
 import asyncio
