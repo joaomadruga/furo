@@ -358,7 +358,7 @@ async def make(n: "Core", reader: dict, day: str) -> None:
 
 
 def _played(n: "Core", reader: str, day: str) -> bool:
-    """Whether they answered the game that came before that day's edition. It is not a streak: the only one is in furo/streak.py."""
+    """Whether they answered the game that came before that day's edition. It is not a streak: the only one is in nino/streak.py."""
     return bool(n.db.one("SELECT 1 FROM games g JOIN editions e ON e.id=g.edition WHERE g.reader=? AND e.day=? AND g.kind='fake' AND g.answer IS NOT NULL",
                          reader, day))
 
