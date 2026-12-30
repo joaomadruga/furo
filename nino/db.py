@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS fact_checks(
   verdict TEXT, status TEXT NOT NULL, checks INTEGER NOT NULL DEFAULT 0, next_check TEXT, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS onboarding(
   reader TEXT PRIMARY KEY, step TEXT NOT NULL, questions INTEGER NOT NULL DEFAULT 0, started TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS leads(seal TEXT PRIMARY KEY, phone TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS leads(seal TEXT PRIMARY KEY, phone TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, at TEXT NOT NULL, used TEXT);
 CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone);
 CREATE TABLE IF NOT EXISTS seen(reader TEXT NOT NULL, url TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(reader, url));
 CREATE TABLE IF NOT EXISTS held(
@@ -104,6 +104,8 @@ class Database:
 
         if "answered" not in {c["name"] for c in self._c.execute("PRAGMA table_info(games)")}:
             self._c.execute("ALTER TABLE games ADD COLUMN answered TEXT")
+        if "used" not in {c["name"] for c in self._c.execute("PRAGMA table_info(leads)")}:
+            self._c.execute("ALTER TABLE leads ADD COLUMN used TEXT")
         if "language" not in {c["name"] for c in self._c.execute("PRAGMA table_info(readers)")}:
             self._c.execute("ALTER TABLE readers ADD COLUMN language TEXT NOT NULL DEFAULT 'en'")
             self._c.execute("UPDATE readers SET language='pt'")  # until then nino only spoke Portuguese
@@ -198,5 +200,4 @@ class Database:
         self.run("DELETE FROM tasks WHERE status='done' AND run_after<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM events WHERE at<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM messages WHERE at<?", iso(now() - timedelta(days=60)))
-        self.run("DELETE FROM leads WHERE at<?", iso(now() - timedelta(days=30)))
         self.run("DELETE FROM group_messages WHERE at<?", iso(now() - timedelta(days=7)))

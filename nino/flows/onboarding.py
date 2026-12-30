@@ -157,14 +157,14 @@ async def from_site(n: "Core", reader: dict, lead: dict, text: str) -> None:
         await n.tell(reader, tr(*FROM_SITE) + (IN_PORTUGUESE if language.current() == "en" and reader["phone"].startswith("55") else ""))
         await asyncio.sleep(PAUSE)
     await message(n, reader, f"{lead['about']}\n\n{text}")
-    leads.forget(n.db, reader["phone"], lead)
+    leads.use(n.db, reader["phone"], lead)
 
 
 async def button(n: "Core", reader: dict, e: Incoming) -> None:
     id_ = reader["id"]
     if e.button == "hi:no":
         n.db.run("UPDATE readers SET active=0 WHERE id=?", id_)
-        leads.forget(n.db, reader["phone"])
+        leads.erase(n.db, reader["phone"])
         return await n.tell(reader, tr("i won't send anything else.", "não mando mais nada."))
     if e.button == "hi:start":
         if waiting(n, id_):

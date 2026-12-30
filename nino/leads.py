@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import timedelta
 
 from .db import Database, iso, now
 
 _MARKS = "\u200b\u200c\u200d\u2060"  # two bits each
 _LENGTH = 32  # 64 bits: nobody guesses the code of someone else
 _SEAL = re.compile(f"[{_MARKS}]{{{_LENGTH}}}")
-DAYS = 30
 
 
 def save(db: Database, phone: str, about: str, language: str = "en") -> str:
@@ -37,11 +35,16 @@ def _spellings(phone: str) -> tuple[str, str]:
 
 
 def find(db: Database, phone: str, seal: str) -> dict | None:
-    since = iso(now() - timedelta(days=DAYS))
-    return (db.one("SELECT * FROM leads WHERE seal=? AND at>?", seal, since) if seal else None) or \
-        db.one("SELECT * FROM leads WHERE phone IN (?,?) AND at>? ORDER BY at DESC, rowid DESC LIMIT 1", *_spellings(phone), since)
+    """The latest one still waiting for this person. It never expires."""
+    return (db.one("SELECT * FROM leads WHERE seal=? AND used IS NULL", seal) if seal else None) or \
+        db.one("SELECT * FROM leads WHERE phone IN (?,?) AND used IS NULL ORDER BY at DESC, rowid DESC LIMIT 1", *_spellings(phone))
 
 
-def forget(db: Database, phone: str, lead: dict | None = None) -> None:
-    """Each one is used once. What it said already lives in the conversation and in the memory."""
-    db.run("DELETE FROM leads WHERE phone IN (?,?) OR seal=?", *_spellings(phone), lead["seal"] if lead else "")
+def use(db: Database, phone: str, lead: dict) -> None:
+    """Each one is heard once, but the record stays."""
+    db.run("UPDATE leads SET used=? WHERE used IS NULL AND (phone IN (?,?) OR seal=?)", iso(now()), *_spellings(phone), lead["seal"])
+
+
+def erase(db: Database, phone: str) -> None:
+    """“It wasn't me”: someone else typed this number."""
+    db.run("DELETE FROM leads WHERE phone IN (?,?)", *_spellings(phone))

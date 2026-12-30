@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const lead = await r.json();
     if (lead.status !== "saved") return Response.json({ status: lead.status });
     // `seal` is made of characters nobody sees. It sits inside the sentence because apps trim the ends of a message.
-    return Response.json({ status: "saved", canInvite: lead.can_invite, chat: { en: chatUrl(landing.en.message(lead.seal)), pt: chatUrl(landing.pt.message(lead.seal)) } });
+    return Response.json({ status: "saved", canInvite: lead.can_invite, chat: { en: chatUrl(landing.en.message(lead.seal), lead.whatsapp), pt: chatUrl(landing.pt.message(lead.seal), lead.whatsapp) } });
   } catch {
     return new Response(null, { status: 502 });
   }

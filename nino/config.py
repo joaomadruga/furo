@@ -71,6 +71,11 @@ class Config(BaseSettings):
         return {"".join(c for c in t if c.isdigit()) for t in self.allowed_readers.split(",") if t.strip()}
 
     @property
+    def whatsapp_digits(self) -> str:
+        """The only place that knows nino's number: the site asks for it here."""
+        return "".join(c for c in self.whatsapp_number if c.isdigit())
+
+    @property
     def db(self) -> Path:
         old = self.data_dir / "furo.db"  # from when the product was called furo: the data stays where it is
         return old if old.exists() else self.data_dir / "nino.db"

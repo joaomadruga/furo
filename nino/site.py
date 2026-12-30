@@ -76,7 +76,7 @@ async def read(req: Request, s: dict = Depends(_story)):
     picture = next((p["name"] for p in d.get("photos", []) if p["at"] == 0), d.get("image"))
     return {"headline": d["headline"], "summary": d["summary"], "article": d["article"], "section_headings": d.get("section_headings"),
             "outlet": d["outlet"], "url": d["url"], "also": d.get("also", []), "day": s["day"],
-            "topic": s["topic"], "feedback": s["feedback"], "language": d.get("language", "pt"), "whatsapp": "".join(c for c in n.cfg.whatsapp_number if c.isdigit()),
+            "topic": s["topic"], "feedback": s["feedback"], "language": d.get("language", "pt"), "whatsapp": n.cfg.whatsapp_digits,
             # the answer leaves the server only after the reader plays
             "streak": streak.of(n.db, s["reader"]),
             "tones": await asyncio.to_thread(tones.of_file, n.cfg.media / picture) if picture else None,
@@ -173,7 +173,8 @@ async def lead(l: Lead, req: Request):
         raise HTTPException(429)
     if signup.closed(n, phone):
         return {"status": "closed"}
-    return {"status": "saved", "seal": leads.save(n.db, phone, l.about.strip(), l.language), "can_invite": bool(n.cfg.template_welcome and signup.mobile(phone))}
+    return {"status": "saved", "seal": leads.save(n.db, phone, l.about.strip(), l.language), "can_invite": bool(n.cfg.template_welcome and signup.mobile(phone)),
+            "whatsapp": n.cfg.whatsapp_digits}
 
 
 LONGEST = 4_000_000  # bytes. The page stops at 90 seconds, well below this

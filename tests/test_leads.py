@@ -1,4 +1,6 @@
 """The site hears what the person wants. WhatsApp recognizes them, from any number, and asks nothing again."""
+import sqlite3
+
 import httpx
 import pytest
 from conftest import FakeEars, FakeLLM, FakeWeb, FakeWhatsApp
@@ -7,6 +9,7 @@ from fastapi.testclient import TestClient
 from nino import leads
 from nino import schemas as S
 from nino.app import create_app
+from nino.db import Database
 from nino.transcribe import Whisper
 from nino.whatsapp import Incoming
 
@@ -36,7 +39,9 @@ async def test_whoever_spoke_on_the_site_skips_the_questions(n, drain, phone, se
     assert "no site" in texts[0] and "espaço" in texts[1]  # what the fake host understood
     said = " ".join(m["text"] for m in n.db.conversation(r["id"], 50))
     assert ABOUT in said and not leads.unseal(said)[0]  # the agent knows what was said; the code never reaches it
-    assert n.db.one("SELECT 1 FROM tasks WHERE kind='edition'") and not n.db.one("SELECT 1 FROM leads")
+    assert n.db.one("SELECT 1 FROM tasks WHERE kind='edition'")
+    kept = n.db.one("SELECT * FROM leads")
+    assert kept["about"] == ABOUT and kept["used"] and not leads.find(n.db, TYPED, seal)  # it stays saved, and is not heard twice
 
 
 async def test_the_language_of_the_site_wins(n, drain):
@@ -84,17 +89,24 @@ async def test_old_readers_can_speak_again(n, drain):
     assert n.whatsapp.kinds() == ["text"] and n.db.one("SELECT level FROM preferences WHERE reader=?", r["id"])["level"] == "more"
 
 
-async def test_leads_expire(n):
+async def test_leads_never_expire(n):
     seal = leads.save(n.db, TYPED, ABOUT, "pt")
     n.db.run("UPDATE leads SET at='2020-01-01T00:00:00'")
-    assert not leads.find(n.db, TYPED, seal)
     n.db.cleanup()
-    assert not n.db.one("SELECT 1 FROM leads")
+    assert leads.find(n.db, OTHER, seal)["about"] == leads.find(n.db, TYPED, "")["about"] == ABOUT
+
+
+def test_a_database_from_before_keeps_its_leads(tmp_path):
+    old = sqlite3.connect(tmp_path / "a.db")
+    old.execute("CREATE TABLE leads(seal TEXT PRIMARY KEY, phone TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, at TEXT NOT NULL)")
+    old.execute("INSERT INTO leads VALUES('s',?,?,'pt','2026-01-01T00:00:00')", (TYPED, ABOUT))
+    old.commit()
+    assert leads.find(Database(tmp_path / "a.db"), TYPED, "")["about"] == ABOUT
 
 
 @pytest.fixture
 def cli(cfg):
-    cfg.site_secret = "site"
+    cfg.site_secret, cfg.whatsapp_number = "site", "+55 11 9999"
     with TestClient(create_app(cfg, llm=FakeLLM(), web=FakeWeb(), whatsapp=FakeWhatsApp(), ears=FakeEars())) as c:
         yield c
 
@@ -104,6 +116,7 @@ def test_site_api(cli, cfg):
         return cli.post("/api/signup/lead", json={"phone": phone, "about": about, "source": source}, **({"headers": AUTH} | k))
     assert lead(headers={}).status_code == 401 and lead(phone="123").status_code == lead(about="  ").status_code == 422
     d = lead().json()
+    assert d["whatsapp"] == "55119999"  # the site opens the number the server uses
     assert d["status"] == "saved" and not d["can_invite"] and leads.unseal(HELLO.format(d["seal"])) == (d["seal"], HELLO.format(""))
     assert [lead(source="2").status_code for _ in range(11)] == [200] * 10 + [429]
     cfg.template_welcome = "hello"
