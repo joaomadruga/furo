@@ -29,6 +29,10 @@ def mark_sent(db: Database, edition: str) -> None:
     db.run("UPDATE stories SET sent=? WHERE edition=? AND sent IS NULL", iso(now()), edition)
 
 
+def mark_item_sent(db: Database, story: str) -> None:
+    db.run("UPDATE stories SET sent=? WHERE id=? AND sent IS NULL", iso(now()), story)
+
+
 def _load(r: dict) -> dict:
     return {**r, "tags": json.loads(r["tags"]), "data": json.loads(r["data"])}
 

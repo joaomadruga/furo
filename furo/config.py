@@ -37,7 +37,7 @@ class Config(BaseSettings):
     # Approved templates. Empty = outside the 24h window furo holds the message and delivers it when the person writes.
     template_fake: str = ""
     template_followup: str = ""
-    template_news: str = ""
+    template_news_url: str = ""  # approved with SITE_URL/n/{{1}} as its URL button
     template_welcome: str = ""  # the first message to who left a number on the site
     daily_invitations: int = 200
 

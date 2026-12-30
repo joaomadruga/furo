@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import shutil
 from collections import defaultdict
 from datetime import timedelta
@@ -77,6 +78,9 @@ class Core:
         return ok
 
     async def tell(self, reader: dict, text: str) -> None:
+        text, _ = links.extract(text)
+        if not text:
+            return
         await self.whatsapp.text(reader["phone"], text)
         self.db.say(reader["id"], "furo", text)
 
@@ -84,7 +88,12 @@ class Core:
         """A message with its links as buttons. urls: (address, text of its message). The first one goes with `text`, under the image;
         WhatsApp takes one link button per message, so each of the others is a short message of its own."""
         phone, ours = reader["phone"], self.cfg.site_url.rstrip("/") + "/"
-        urls = [(u, t) for i, (u, t) in enumerate(urls) if u and u not in {x for x, _ in urls[:i]}]
+        text, _ = links.extract(text)
+        unique: dict[str, str] = {}
+        for url, label in urls:
+            if url:
+                unique.setdefault(url, links.extract(label)[0])
+        urls = list(unique.items())
         said = "\n".join([text, *(u for u, _ in urls)])  # the conversation agent still needs the addresses
 
         async def plain(t: str) -> None:
@@ -100,13 +109,13 @@ class Core:
             try:
                 await self.whatsapp.link(phone, body or tr("Here it is:", "Aqui está:"), links.button(url, ours), url, image)
             except httpx.HTTPStatusError as ex:
-                log.warning("link button refused (%s): sending the link as text", ex.response.status_code)
-                await plain(f"{body}\n\n{url}")
+                log.warning("link button refused (%s): sending the message without the URL", ex.response.status_code)
+                await plain(body or tr("the link is unavailable right now.", "o link está indisponível agora."))
         self.db.say(reader["id"], "furo", said)
         for url, t in urls[1:]:
             await asyncio.sleep(PAUSE)
             try:
-                await self.whatsapp.link(phone, t, links.button(url, ours), url)
+                await self.whatsapp.link(phone, t or tr("Another source.", "Outra fonte."), links.button(url, ours), url)
             except httpx.HTTPError as ex:  # the main message is out: repeating the task would send it twice
                 log.warning("extra link not sent: %s", type(ex).__name__)
 
@@ -214,6 +223,12 @@ class Core:
             self.db.enqueue("check_claim", reader["id"], {"text": e.text})  # starts with triage: what is not worth checking comes back as conversation
             self.wake.set()
             return
+        listen = re.fullmatch(r"(?:ouvir|listen):\s*([A-Za-z0-9_-]{20,64})", e.text.strip(), re.IGNORECASE) if e.kind == "text" else None
+        if listen:
+            story = stories.by_token(self.db, listen[1])
+            if story and story["reader"] == reader["id"] and story["sent"]:
+                return await podcast.choose(self, reader, story["id"])
+            return await self.tell(reader, tr(*edition.GONE))
         if onboarding.pending(self, reader["id"]):
             return await onboarding.message(self, reader, e.text)
         await self.converse(reader)

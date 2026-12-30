@@ -9,6 +9,7 @@ export type Story = {
   headline: string;
   summary: string;
   article: string[];
+  section_headings?: (string | null)[] | null;
   outlet: string;
   url: string;
   day: string;

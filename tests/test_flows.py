@@ -151,17 +151,24 @@ async def test_outside_window_holds_and_delivers_later(n, drain):
     assert n.whatsapp.kinds() == ["carousel", "buttons"]
 
 
-async def test_template_opens_the_day_outside_window(n, drain):
-    n.cfg.template_news = "furo_news"
+async def test_template_links_outside_window(n, drain):
+    n.cfg.template_news_url = "furo_news_url"
     await onboard(n, drain)
     n.whatsapp.sent.clear()
-    n.db.run("UPDATE editions SET status='making'"), n.db.run("DELETE FROM tasks"), n.db.run("UPDATE readers SET last_incoming='2000'")
+    n.db.run("UPDATE editions SET status='making'")
+    n.db.run("UPDATE stories SET sent=NULL")
+    n.db.run("DELETE FROM tasks")
+    n.db.run("UPDATE readers SET last_incoming='2000'")
     n.request_edition(reader(n)["id"])
     await drain(n)
-    assert n.whatsapp.kinds() == ["template_text"]
+    assert n.whatsapp.kinds() == ["template_link", "template_link"]
+    for (_, args, _), row in zip(n.whatsapp.sent, n.db.all("SELECT token,data,sent FROM stories ORDER BY position"), strict=True):
+        data = json.loads(row["data"])
+        assert args == ("furo_news_url", [data["headline"], data["summary"]], row["token"]) and row["sent"]
+    assert not n.db.window_open(reader(n)["id"])
     says(n, "Ler agora", "button", button="open:news")
     await drain(n)
-    assert n.whatsapp.kinds() == ["template_text", "carousel", "buttons"]
+    assert n.whatsapp.kinds() == ["template_link", "template_link"]
 
 
 async def test_long_text_and_links_are_checked_without_asking(n, drain):

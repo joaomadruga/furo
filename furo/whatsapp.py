@@ -12,6 +12,7 @@ from . import language
 from .config import Config
 
 log = logging.getLogger(__name__)
+CAROUSEL_BODY_LIMIT = 160
 
 
 @dataclass
@@ -149,7 +150,7 @@ class WhatsApp:
                     {"buttons": [{"type": "quick_reply", "quick_reply": {"id": i["reply"]["id"], "title": i["reply"]["title"]}}
                                  for i in _buttons(c.get("buttons") or [(c["id"], c["button"])])]}}
             if c.get("text"):
-                item["body"] = {"text": c["text"][:160]}
+                item["body"] = {"text": c["text"][:CAROUSEL_BODY_LIMIT]}
             cs.append(item)
         return await self._post({**self._to(phone), "type": "interactive",
                                  "interactive": {"type": "carousel", "body": {"text": text[:1024]}, "action": {"cards": cs}}})
@@ -169,6 +170,12 @@ class WhatsApp:
         comps += [{"type": "button", "sub_type": "quick_reply", "index": str(i), "parameters": [{"type": "payload", "payload": b}]}
                   for i, b in enumerate(buttons)]
         return await self._template(phone, name, comps)
+
+    async def template_link(self, phone: str, name: str, body: list[str], url_suffix: str) -> dict:
+        return await self._template(phone, name, [
+            {"type": "body", "parameters": [{"type": "text", "text": text} for text in body]},
+            {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": url_suffix}]},
+        ])
 
     async def _template(self, phone: str, name: str, comps: list[dict]) -> dict:
         return await self._post({**self._to(phone), "type": "template", "template": {

@@ -13,7 +13,7 @@ _BARE = re.compile(r"<?(https?://[^\s<>]+)>?")
 def button(url: str, ours: str = "") -> str:
     """The title of the button, up to 20 characters. It names the outlet, so the text does not have to."""
     if ours and url.startswith(ours):
-        return tr("Open the story", "Abrir notícia")
+        return tr("See more", "Ver mais")
     if url.startswith("https://chat.whatsapp.com/"):
         return tr("Join the group", "Entrar no grupo")
     name = outlet(url)

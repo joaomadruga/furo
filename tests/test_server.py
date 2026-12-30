@@ -9,7 +9,9 @@ from conftest import FakeLLM, FakeWeb, FakeWhatsApp
 from fastapi.testclient import TestClient
 
 from furo.app import create_app
+from furo.cli import template_bodies
 from furo.config import Config
+from furo.language import using
 from furo.news import News, quote_exists
 from furo.whatsapp import WhatsApp, parse_event
 
@@ -103,6 +105,30 @@ async def test_link_cards_use_meta_format():
     action = {"name": "cta_url", "parameters": {"display_text": "Ler notícia", "url": "https://s/n/1"}}
     assert seen[0]["action"]["cards"][1]["action"] == action and seen[0]["action"]["cards"][1]["type"] == "cta_url"
     assert seen[1]["type"] == "cta_url" and seen[1]["action"] == action
+
+
+async def test_news_url_template_uses_each_locale_and_token():
+    templates = [t for t in template_bodies(None, "https://site.test/") if t["name"] == "furo_news_url"]
+    assert [(t["language"], t["components"][1]["buttons"][0]["text"]) for t in templates] == [
+        ("en_US", "See more"), ("pt_BR", "Ver mais"),
+    ]
+    assert all(t["components"][1]["buttons"][0]["url"] == "https://site.test/n/{{1}}" for t in templates)
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content)["template"])
+        return httpx.Response(200, json={})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        whatsapp = WhatsApp(Config(_env_file=None), http)
+        for language in ("en", "pt"):
+            with using(language):
+                await whatsapp.template_link("55", "furo_news_url", ["Headline", "Summary"], "story-token")
+    assert [t["language"]["code"] for t in sent] == ["en_US", "pt_BR"]
+    assert all(t["components"] == [
+        {"type": "body", "parameters": [{"type": "text", "text": "Headline"}, {"type": "text", "text": "Summary"}]},
+        {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": "story-token"}]},
+    ] for t in sent)
 
 
 async def test_firecrawl():

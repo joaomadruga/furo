@@ -1,5 +1,6 @@
 
 import httpx
+import httpx
 import pytest
 from test_flows import says
 
@@ -22,7 +23,7 @@ def test_button_always_fits():
     for u in ("https://www.bbc.com/a", "https://brasil.elpais.com/a", "https://a-very-long-name.example.com.br/a", "https://x/"):
         assert 1 <= len(links.button(u)) <= 20
     assert links.button("https://www.bbc.com/a") == "Ler em bbc.com"
-    assert links.button("https://site.test/n/1", "https://site.test/") == "Abrir notícia"
+    assert links.button("https://site.test/n/1", "https://site.test/") == "Ver mais"
 
 
 def test_every_link_says_what_it_opens():
@@ -40,14 +41,15 @@ async def test_one_button_per_source(n):
     assert "https://b.com/2" in n.db.conversation(r["id"])[-1]["text"]
 
 
-async def test_refused_button_still_delivers_the_link(n):
+async def test_refused_button_keeps_urls_out_of_text(n):
     r, _ = n.db.reader("5511999990000")
 
     async def refuse(*a):
         raise httpx.HTTPStatusError("no", request=httpx.Request("POST", "https://x"), response=httpx.Response(400))
     n.whatsapp.link = refuse
-    await n.show(r, "Oi", [("https://a.com/1", "")], "https://furo.test/i.png")
-    assert n.whatsapp.sent[0][0] == "image" and "https://a.com/1" in n.whatsapp.sent[0][1][1]
+    await n.show(r, "Oi\nhttps://b.com/rumor", [("https://a.com/1", "")], "https://furo.test/i.png")
+    assert n.whatsapp.sent[0][0] == "image" and n.whatsapp.sent[0][1][1] == "Oi"
+    assert "https://b.com/rumor" not in n.db.conversation(r["id"])[-1]["text"]
 
 
 async def test_no_message_has_a_link_in_its_text(n, drain):

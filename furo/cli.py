@@ -175,30 +175,37 @@ async def _render_onboarding() -> int:
     return 0
 
 
-def template_bodies(handle: str | None) -> list[dict]:
+def template_bodies(handle: str | None, site_url: str = "") -> list[dict]:
     """Each template goes to Meta once per language, under the same name. WhatsApp.template_* picks the reader's."""
     from . import language
     out = []
     for code in language.NAMES:
         with language.using(code):
-            out += [{**t, "language": language.LOCALES[code]} for t in _bodies(handle)]
+            out += [{**t, "language": language.LOCALES[code]} for t in _bodies(handle, site_url)]
     return out
 
 
-def _bodies(handle: str | None) -> list[dict]:
+def _bodies(handle: str | None, site_url: str) -> list[dict]:
     from .flows import edition, signup
     from .language import tr
     out = [{"name": "furo_followup", "category": "UTILITY", "components": [
         {"type": "BODY", "text": tr("You asked me to check: {{1}}. Now I have an answer. Tap to see it.", "Você pediu para eu apurar: {{1}}. Agora tenho uma resposta. Toque para ver."),
          "example": {"body_text": [[tr("The airport will close until Friday", "O aeroporto vai fechar até sexta-feira")]]}},
         {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr("See the answer", "Ver resposta")}]}]},
-        {"name": "furo_news", "category": "MARKETING", "components": [
-            {"type": "BODY", "text": tr("Your news has arrived. The first story: {{1}}. Tap to read.", "Suas notícias de hoje chegaram. A primeira: {{1}}. Toque para ler."),
-             "example": {"body_text": [[tr("Hubble sees a star steal a planet's atmosphere", "Hubble vê estrela roubar a atmosfera de um planeta")]]}},
-            {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr("Read now", "Ler agora")}]}]},
         {"name": "furo_welcome", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr(*signup.INVITATION)},
             {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr(*t)} for _, t in signup.INVITATION_BUTTONS]}]}]
+    if site_url.startswith("https://"):
+        out.append({"name": "furo_news_url", "category": "MARKETING", "components": [
+            {"type": "BODY", "text": tr("Your news today\n\n*{{1}}*\n{{2}}\n\nRead more on furo.",
+                                        "Sua notícia de hoje\n\n*{{1}}*\n{{2}}\n\nLeia mais no furo."),
+             "example": {"body_text": [list(tr(
+                 ("Museum opens free ticket reservations Monday", "Visitors can book up to two tickets each."),
+                 ("Museu abre reservas gratuitas na segunda", "Cada visitante pode reservar até dois ingressos."),
+             ))]}},
+            {"type": "BUTTONS", "buttons": [{"type": "URL", "text": tr(*edition.NEWS_CTA),
+                                              "url": f"{site_url.rstrip('/')}/n/{{{{1}}}}",
+                                              "example": ["examplestorytoken"]}]}]})
     if handle:
         out.append({"name": "furo_spot_the_fake", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr(*edition.FAKE_TEXT).replace("*", "")},
@@ -251,16 +258,18 @@ async def _start_group(topic: str, phones: list[str]) -> int:
 async def _templates(handle: str | None) -> int:
     c, error = config(), 0
     if not c.kapso_waba_id:
-        print("Fill in KAPSO_WABA_ID: the templates belong to the WhatsApp Business account.")
+        print("Fill in KAPSO_WABA_ID. Templates need your own number; the sandbox does not accept them.")
         return 1
     async with httpx.AsyncClient() as h:
-        for t in template_bodies(handle):
+        for t in template_bodies(handle, c.site_url):
             r = await h.post(f"{c.kapso_base_url}/meta/whatsapp/{c.kapso_graph_version}/{c.kapso_waba_id}/message_templates", headers={"X-API-Key": c.kapso_api_key}, json=t)
             error |= not r.is_success
             print(f"{t['name']} ({t['language']}): {r.json().get('status', 'sent') if r.is_success else f'refused ({r.status_code}) {r.text[:400]}'}")
     if not handle:
         print("furo_spot_the_fake was not created: Meta requires a sample image. See Templates in the README.")
-    print("Once approved, set TEMPLATE_FOLLOWUP=furo_followup, TEMPLATE_NEWS=furo_news, TEMPLATE_WELCOME=furo_welcome and TEMPLATE_FAKE=furo_spot_the_fake in .env.")
+    if not c.site_url.startswith("https://"):
+        print("furo_news_url was not created: set SITE_URL to the public HTTPS address of the site.")
+    print("Once approved, set TEMPLATE_FOLLOWUP=furo_followup, TEMPLATE_NEWS_URL=furo_news_url, TEMPLATE_WELCOME=furo_welcome and TEMPLATE_FAKE=furo_spot_the_fake in .env.")
     return int(error)
 
 

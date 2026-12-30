@@ -66,7 +66,8 @@ async def read(req: Request, s: dict = Depends(_story)):
     n, d = req.app.state.n, s["data"]
     q, played = d.get("quiz"), n.db.one("SELECT answer FROM games WHERE id=?", f"quiz-{s['id']}")
     others = n.db.all("SELECT token,data FROM stories WHERE edition=? AND id<>? ORDER BY position", s["edition"], s["id"])
-    return {"headline": d["headline"], "summary": d["summary"], "article": d["article"], "outlet": d["outlet"], "url": d["url"], "day": s["day"],
+    return {"headline": d["headline"], "summary": d["summary"], "article": d["article"], "section_headings": d.get("section_headings"),
+            "outlet": d["outlet"], "url": d["url"], "day": s["day"],
             "topic": s["topic"], "feedback": s["feedback"], "language": d.get("language", "pt"), "whatsapp": "".join(c for c in n.cfg.whatsapp_number if c.isdigit()),
             # the answer leaves the server only after the reader plays
             "quiz": q and {"before": q["before"], "after": q["after"], "options": q["options"],

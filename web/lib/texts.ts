@@ -4,7 +4,7 @@ export type Language = "en" | "pt";
 const TEXTS = {
   en: {
     locale: "en-US", retry: "That was not saved. Try again.",
-    source: "Source", tellMeMore: "Tell me more about", talk: "Talk about it on WhatsApp", more: "More from furo", play: "Play “Spot the fake”",
+    readOriginal: "Read the original story", listen: "listen on whatsapp", listenRequest: "listen", tellMeMore: "Tell me more about", talk: "Talk about it on WhatsApp", more: "More from furo", play: "Play “Spot the fake”",
     footer: "furo keeps track of what you read here to choose your next stories better.",
     gap: "Fill the gap", missing: "missing words", right: "Spot on.", wrong: (a: string) => `Not this time. It was “${a}”.`,
     score: (r: number, p: number) => `Your score: ${r} of ${p}.`,
@@ -14,7 +14,7 @@ const TEXTS = {
   },
   pt: {
     locale: "pt-BR", retry: "Não consegui registrar. Tente de novo.",
-    source: "Fonte", tellMeMore: "Me conta mais sobre", talk: "Conversar sobre isso no WhatsApp", more: "Mais do furo", play: "Jogar “Qual é a falsa?”",
+    readOriginal: "Ler a reportagem original", listen: "ouvir no whatsapp", listenRequest: "ouvir", tellMeMore: "Me conta mais sobre", talk: "Conversar sobre isso no WhatsApp", more: "Mais do furo", play: "Jogar “Qual é a falsa?”",
     footer: "O furo registra o que você lê aqui para escolher melhor as suas próximas notícias.",
     gap: "Manchete furada", missing: "palavra que falta", right: "Na mosca.", wrong: (a: string) => `Não foi dessa vez. Era “${a}”.`,
     score: (r: number, p: number) => `Seu placar: ${r} de ${p}.`,

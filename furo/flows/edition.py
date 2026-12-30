@@ -21,6 +21,7 @@ from ..render import ready_made
 from ..render.engine import Picture
 from . import podcast
 from ..schemas import FakeStory, GapStory, NewsItem, Source
+from ..whatsapp import CAROUSEL_BODY_LIMIT
 
 if TYPE_CHECKING:
     from .core import Core
@@ -31,6 +32,7 @@ LETTERS = "ABC"
 NEWS_TEXT = ("*Your news today.*", "*Suas notícias de hoje.*")
 LISTEN = ("Rather listen? Tap one.", "Prefere ouvir? Toque em uma.")
 LISTEN_ONE = ("Rather listen?", "Prefere ouvir?")
+NEWS_CTA = ("See more", "Ver mais")
 MAX_NEWS = 3
 COVER_LIGHTS = ["first-light", "clear", "blossom"]
 COVER_LAYOUTS = ["headline in the left column with the outlet under it, the drawing filling the right side at almost full height",
@@ -233,7 +235,7 @@ async def _write_news(n: "Core", sources: list[Source], profile: str, known_tags
     note = ""
     for _ in range(2):
         items = [i for i in (await n.writer.news(sources, profile, note, known_tags)).items if 0 <= i.source < len(sources) and i.source not in approved]
-        checks = await asyncio.gather(*(n.checker.check("\n".join([f"{i.headline}. {i.summary}", *i.article]), sources[i.source]) for i in items))
+        checks = await asyncio.gather(*(n.checker.check(_news_claims(i), sources[i.source]) for i in items))
         rejected = [(i, c) for i, c in zip(items, checks) if c.result != "supports"]
         approved |= {i.source: i for i, c in zip(items, checks) if c.result == "supports"}
         if len(approved) >= min(MAX_NEWS, len(sources)) or not rejected:
@@ -246,9 +248,18 @@ async def _write_news(n: "Core", sources: list[Source], profile: str, known_tags
     return [(i, sources[i.source]) for i in wanted[:MAX_NEWS]]
 
 
+def _news_claims(item: NewsItem) -> str:
+    lines = [item.headline, item.summary]
+    for index, paragraph in enumerate(item.article):
+        if item.section_headings and (heading := item.section_headings[index]):
+            lines.append(heading)
+        lines.append(paragraph)
+    return "\n".join(lines)
+
+
 async def _quiz(n: "Core", i: NewsItem, source: Source) -> dict | None:
     """The quiz is a bonus: a bad one is dropped and the story goes on."""
-    if not i.quiz or not i.quiz.playable() or (await n.checker.check(i.quiz.sentence, source)).result != "supports":
+    if i.heavy or not i.quiz or not i.quiz.playable() or (await n.checker.check(i.quiz.sentence, source)).result != "supports":
         return None
     options = i.quiz.options
     random.shuffle(options)
@@ -280,7 +291,8 @@ async def create_news(n: "Core", reader: str) -> dict:
     pics = await _covers(n, news)
     _mark_seen(n, reader, [f.url for _, f in news])
     return {"items": [{"story": new_id(), "language": current(), "token": stories.new_token(), "headline": i.headline, "summary": i.summary, "label": i.label, "topic": i.topic,
-                       "tags": i.tags, "article": i.article, "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.png),
+                       "tags": i.tags, "article": i.article, "section_headings": i.section_headings,
+                       "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.png),
                        "facts": [x.model_dump() for x in f.excerpts]} for (i, f), p, q in zip(news, pics, quizzes)]}
 
 
@@ -297,7 +309,8 @@ async def make(n: "Core", reader: dict, day: str) -> None:
         with n.db.transaction():
             n.db.run("UPDATE editions SET data=? WHERE id=?", json.dumps(data, ensure_ascii=False), row["id"])  # type: ignore[index]
             stories.save(n.db, id_, row["id"], day, data["items"])  # type: ignore[index]
-    await send_news(n, reader, row["id"])  # type: ignore[index]
+    async with n.lock(id_):
+        await send_news(n, reader, row["id"])  # type: ignore[index]
 
 
 def page(n: "Core", item: dict) -> str:
@@ -310,32 +323,32 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     if not row or row["status"] == "sent" or not current or not current["active"]:
         return
     items, phone = json.loads(row["data"])["items"], reader["phone"]
-    if not n.db.window_open(reader["id"]):
+    sent = {s["id"] for s in n.db.all("SELECT id FROM stories WHERE edition=? AND sent IS NOT NULL", id_)}
+    pending = [x for x in items if x["story"] not in sent]
+    window_open = n.db.window_open(reader["id"])
+    if window_open:
+        await _send_news_cards(n, phone, pending, id_)
+    elif pending:
         if row["status"] == "held":
             return
-        if n.cfg.template_news:
-            await n.whatsapp.template_text(phone, n.cfg.template_news, [items[0]["headline"]], "open:news")
-        n.hold(reader["id"], "news", {"id": id_})
-        n.db.run("UPDATE editions SET status='held' WHERE id=?", id_)
-        return
-    listing = "\n\n".join(f"*{x['headline']}*\n{x['summary']}\n{tr('Source', 'Fonte')}: {x['outlet']}, {page(n, x)}" for x in items)
-    cards = [{"image": n.url(x["image"]), "text": x["summary"], **read_button(page(n, x))} for x in items]
-    if len(cards) == 1:  # a carousel needs at least two
-        await n.whatsapp.link(phone, f"{tr('*Your story today.*', '*Sua notícia de hoje.*')} {items[0]['summary']}", cards[0]["button"], cards[0]["url"], cards[0]["image"])
-    else:
         try:
-            await n.whatsapp.carousel(phone, tr(*NEWS_TEXT), cards)
+            if n.cfg.template_news_url:
+                for x in pending:
+                    await n.whatsapp.template_link(phone, n.cfg.template_news_url, [x["headline"], x["summary"]], x["token"])
+                    stories.mark_item_sent(n.db, x["story"])
+            else:
+                return _hold_news(n, reader["id"], id_)
         except httpx.HTTPStatusError as ex:
-            log.warning("news carousel refused (%s): sending one message per story", ex.response.status_code)
-            try:
-                for c in cards:
-                    await n.whatsapp.link(phone, c["text"], c["button"], c["url"], c["image"])
-            except httpx.HTTPStatusError:  # the picture may be the problem
-                for x, c in zip(items, cards):
-                    await n.whatsapp.link(phone, f"*{x['headline']}*\n{x['summary']}", c["button"], c["url"])
-    n.db.run("UPDATE editions SET status='sent' WHERE id=?", id_)
-    stories.mark_sent(n.db, id_)
-    n.db.say(reader["id"], "furo", f"{tr(*NEWS_TEXT)}\n\n{listing}")
+            if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
+                raise
+            log.warning("news template refused (%s), holding undelivered stories", ex.response.status_code)
+            return _hold_news(n, reader["id"], id_)
+    listing = "\n\n".join(f"*{x['headline']}*\n{x['summary']}\n{tr('Source', 'Fonte')}: {x['outlet']}, {page(n, x)}" for x in items)
+    with n.db.transaction():
+        n.db.run("UPDATE editions SET status='sent' WHERE id=?", id_)
+        n.db.say(reader["id"], "furo", f"{tr(*NEWS_TEXT)}\n\n{listing}")
+    if not window_open:
+        return
     if not await _maybe_invite(n, reader):
         try:
             await offer_audio(n, reader, items)
@@ -343,9 +356,39 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
             log.warning("audio not offered: %s", type(ex).__name__)
 
 
+def _hold_news(n: "Core", reader: str, edition: str) -> None:
+    with n.db.transaction():
+        n.hold(reader, "news", {"id": edition})
+        n.db.run("UPDATE editions SET status='held' WHERE id=?", edition)
+
+
+async def _send_news_cards(n: "Core", phone: str, items: list[dict], edition: str) -> None:
+    cards = [{"image": n.url(x["image"]), "text": f"*{x['headline']}*\n{x['summary']}",
+              **read_button(page(n, x))} for x in items]
+    if len(cards) > 1 and all(len(c["text"]) <= CAROUSEL_BODY_LIMIT for c in cards):
+        try:
+            await n.whatsapp.carousel(phone, tr(*NEWS_TEXT), cards)
+        except httpx.HTTPStatusError as ex:
+            if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
+                raise
+            log.warning("news carousel refused, using individual link buttons")
+        else:
+            stories.mark_sent(n.db, edition)
+            return
+    for x, card in zip(items, cards):
+        try:
+            await n.whatsapp.link(phone, card["text"], card["button"], card["url"], card["image"])
+        except httpx.HTTPStatusError as ex:
+            if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
+                raise
+            log.warning("news link with a cover refused (%s), retrying without the cover", ex.response.status_code)
+            await n.whatsapp.link(phone, card["text"], card["button"], card["url"])
+        stories.mark_item_sent(n.db, x["story"])
+
+
 def read_button(url: str) -> dict:
     """Opens the page at once. A card takes one link or reply buttons, never both, so listening comes in the next message (offer_audio)."""
-    return {"button": tr("Read the story", "Ler notícia"), "url": url}
+    return {"button": tr(*NEWS_CTA), "url": url}
 
 
 async def open_story(n: "Core", reader: dict, story: str) -> None:
@@ -353,7 +396,7 @@ async def open_story(n: "Core", reader: dict, story: str) -> None:
     s = stories.get(n.db, reader["id"], story)
     if not s:
         return await n.tell(reader, tr(*GONE))
-    await n.whatsapp.link(reader["phone"], f"*{s['data']['headline']}*", tr("Open the story", "Abrir notícia"), page(n, s))
+    await n.whatsapp.link(reader["phone"], f"*{s['data']['headline']}*", tr(*NEWS_CTA), page(n, s))
 
 
 async def offer_audio(n: "Core", reader: dict, items: list[dict]) -> None:

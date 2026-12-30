@@ -9,7 +9,7 @@ Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas)
 | You see | What happens |
 |---|---|
 | **Welcome** | A first game right away, picture cards to choose a subject, one or two questions, and the first edition |
-| **Today's news** | Up to three stories in a carousel, chosen for the reader. They come first from [the news](https://thenewscc.beehiiv.com/) in Portuguese or [Morning Brew](https://www.morningbrew.com/) in English; other known outlets complete the edition. Each card has a short text and one button, which opens our page at once. The next message offers the audio |
+| **Today's news** | Up to three stories chosen for the reader. Each card gives the headline and key fact, with a See more button that opens our story in one tap. Readers can listen through WhatsApp. |
 | **Listen** | The reader picks one of two ways. “Ouvir a notícia”: two hosts tell the story. “Ouvir especialistas”: a moderator and three invented specialists debate it. Made only after the tap, up to 15 minutes |
 | **The page** | The whole story with its source, a “Manchete furada” about it, “Quero mais disso” / “Menos disso”, and “Qual é a falsa?” |
 | **Qual é a falsa?** (which one is fake?) | A carousel with three headlines, two true and one false. The false one is a debunked rumor or a company that does not exist |
@@ -132,13 +132,15 @@ Opening a link does not reopen WhatsApp's 24-hour window. That is why the editio
 After 24 hours of silence, Meta only lets furo start a conversation with an approved template, which requires your own number. Without one, furo holds the edition and delivers it when you write.
 
 ```bash
-uv run furo create-templates                  # creates furo_followup, furo_news and furo_welcome
+uv run furo create-templates                  # creates furo_followup, furo_news_url and furo_welcome
 uv run furo create-templates --handle "4::…"  # also creates furo_spot_the_fake, the carousel
 ```
 
 `--handle` is the sample image, obtained from [Meta's upload API](https://developers.facebook.com/docs/graph-api/guides/upload). You can also create `furo_spot_the_fake` in the dashboard: marketing category, a body without variables, and three cards, each with an image and one quick-reply button.
 
-Once approved, fill in `TEMPLATE_FOLLOWUP`, `TEMPLATE_NEWS`, `TEMPLATE_WELCOME` and `TEMPLATE_FAKE`.
+Set `SITE_URL` to the public HTTPS site before creating `furo_news_url`. Its URL button appends the story token to `SITE_URL/n/`.
+Once approved, fill in `TEMPLATE_FOLLOWUP`, `TEMPLATE_NEWS_URL`, `TEMPLATE_WELCOME` and `TEMPLATE_FAKE`.
+If the news template is unavailable, editions outside the messaging window wait for the reader to write back.
 
 ## Look
 

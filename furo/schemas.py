@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .language import tr
 
@@ -161,27 +161,42 @@ class Quiz(LLMOutput):
 
 class NewsItem(LLMOutput):
     source: int = Field(description="Index of the story.")
-    headline: str = Field(description="Up to 50 characters. States what happened.")
-    summary: str = Field(description="The text of the card, one short sentence that makes the reader want the story, up to 90 characters.")
+    headline: str = Field(description="States what happened. Aim for 40 characters, at most 65.")
+    summary: str = Field(description="One sentence that completes the fact in the headline, at most 115 characters.")
+    heavy: bool = Field(default=False, description="True for death, disasters, violence, war, serious illness, hunger or allegations of serious harm.")
     label: str = Field(description="Names this story on a button, 1 to 3 words, up to 20 characters.")
     topic: Subject = Field(description="The broad subject.")
     tags: list[str] = Field(max_length=3, description="Specific subjects, lowercase, in the reader's language, 1 to 3 words each.")
     article: list[str] = Field(min_length=1, max_length=6, description="The story in short paragraphs, plain text, up to 1400 characters in total.")
+    section_headings: list[str | None] | None = Field(default=None, description="Null, or one entry per article paragraph with up to two headings.")
     quiz: Quiz | None = Field(description="Null when no fact in the article makes a good question.")
 
     @field_validator("headline")
     @classmethod
     def _headline(cls, v: str) -> str:
         if not 1 <= len(v.strip()) <= 65:
-            raise ValueError("headline must have at most 50 characters")
+            raise ValueError("headline must have 1 to 65 characters")
         return v.strip()
 
     @field_validator("summary")
     @classmethod
     def _summary(cls, v: str) -> str:
         if not 1 <= len(v.strip()) <= 115:
-            raise ValueError("summary must have at most 90 characters")
+            raise ValueError("summary must have 1 to 115 characters")
         return v.strip()
+
+    @model_validator(mode="after")
+    def _headings(self) -> NewsItem:
+        if self.section_headings is None:
+            return self
+        headings = [h.strip() if h is not None else None for h in self.section_headings]
+        titles = [h for h in headings if h is not None]
+        if len(headings) != len(self.article) or len(titles) > 2 or any(not 1 <= len(h) <= 65 or "\n" in h for h in titles):
+            raise ValueError("section_headings must align with article and have at most two headings of 1 to 65 characters")
+        if len({h.casefold() for h in titles}) != len(titles):
+            raise ValueError("section headings must be distinct")
+        self.section_headings = headings if titles else None
+        return self
 
     @field_validator("label")
     @classmethod
