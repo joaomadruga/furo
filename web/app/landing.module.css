@@ -31,6 +31,7 @@
 .bar nav .jump:hover { text-decoration: none; }
 /* at the top the way back is hidden, and the language takes the corner */
 .landing[data-at="intro"] .jump, .landing[data-at="hero"] .jump, .landing[data-at="end"] .jump { position: absolute; }
+.landing:is([data-at="intro"], [data-at="hero"], [data-at="end"]) .language { margin-right: -18px; }
 /* the words change language in place */
 .steps, .words, .end > :not(.name) { transition: opacity .22s ease, filter .22s ease; }
 .landing[data-swapping] :is(.steps, .words, .end > :not(.name), .language) { opacity: 0; filter: blur(5px); transition-duration: .16s; }

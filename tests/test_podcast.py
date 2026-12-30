@@ -4,11 +4,11 @@ import httpx
 import pytest
 from test_flows import onboard, reader, says
 
-from furo import interest, stories
-from furo import schemas as S
-from furo.flows import edition, podcast
-from furo import language, voice
-from furo.whatsapp import WhatsApp
+from nino import interest, stories
+from nino import schemas as S
+from nino.flows import edition, podcast
+from nino import language, voice
+from nino.whatsapp import WhatsApp
 
 
 async def tap(n, drain, format_, i=0):

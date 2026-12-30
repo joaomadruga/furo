@@ -1,6 +1,6 @@
-from furo import community, interest
-from furo.db import iso, now
-from furo.flows import group
+from nino import community, interest
+from nino.db import iso, now
+from nino.flows import group
 
 
 class FakeCommunity:
@@ -95,7 +95,7 @@ async def test_goes_through_the_connector_without_a_key(cfg, monkeypatch):
         if req.url.path.endswith("/embeddings"):
             return httpx.Response(200, json={"data": [{"embedding": [1.0]}]})
         return httpx.Response(200, json={"indexes": [{"name": community.INDEX, "host": "x.pinecone.io", "status": {"ready": True}}]})
-    monkeypatch.setattr("furo.config._connector", lambda name: "http://sprite.internal/pc" if name == "pinecone" else None)
+    monkeypatch.setattr("nino.config._connector", lambda name: "http://sprite.internal/pc" if name == "pinecone" else None)
     cfg.openai_api_key = "o"
     async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as h:
         c = community.Community(cfg, h)

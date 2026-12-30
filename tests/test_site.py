@@ -1,3 +1,4 @@
+import json
 import time
 
 import httpx
@@ -8,10 +9,11 @@ from langchain_core.messages import AIMessage
 from test_agent import ScriptedModel, call
 from test_flows import onboard, reader, says
 
-from furo import interest, stories
-from furo.app import create_app
-from furo.flows import signup
-from furo.whatsapp import Incoming
+from nino import interest, schemas, stories
+from nino.flows import edition
+from nino.app import create_app
+from nino.flows import signup
+from nino.whatsapp import Incoming
 
 AUTH = {"authorization": "Bearer site"}
 
@@ -26,15 +28,78 @@ async def test_cards_open_our_page_and_one_tap_keeps_the_window(n, drain):
     assert n.whatsapp.kinds()[-2:] == ["carousel", "buttons"]
     cards, rows = n.whatsapp.sent[-2][1][1], n.db.all("SELECT * FROM stories ORDER BY position")
     assert [(c["button"], c["url"]) for c in cards] == [("Ver mais", f"https://site.test/n/{s['token']}") for s in rows]
-    assert all(c["text"] for c in cards) and all(s["sent"] for s in rows)
-    assert [b for b, _ in n.whatsapp.sent[-1][1][1]] == [f"listen:{s['id']}" for s in rows]
-    says(n, "Ler notícia", "button", button=f"read:{rows[0]['id']}")  # a card from before the button became a link
+    assert [key for key, _ in n.whatsapp.sent[-1][1][1]] == [f"listen:{s['id']}" for s in rows]
+    for card, s in zip(cards, rows, strict=True):
+        data = json.loads(s["data"])
+        assert card["text"] == f"*{data['headline']}*\n{data['summary']}" and s["sent"]
+    says(n, f"ouvir: {rows[0]['token']}")
+    await drain(n)
+    assert n.whatsapp.sent[-1][1][1][0][0] == f"listen:news:{rows[0]['id']}"
+    says(n, "Ler notícia", "button", button=f"read:{rows[0]['id']}")
     await drain(n)
     assert n.whatsapp.sent[-1][0] == "link" and n.whatsapp.sent[-1][1][2] == f"https://site.test/n/{rows[0]['token']}"
     says(n, "Polvos", "button", button=f"like:{rows[1]['id']}")
     await drain(n)
     assert "*animais*" in n.whatsapp.sent[-1][1][0]
     assert {i.name: i.level for i in interest.of(n.db, reader(n)["id"])}["animais"] == "more"
+
+
+async def test_news_fallback_retries_only_unsent_stories(n, drain, monkeypatch):
+    await onboard(n, drain)
+    r = reader(n)
+    issue = n.db.one("SELECT id FROM editions WHERE reader=?", r["id"])["id"]
+    n.db.run("UPDATE editions SET status='making' WHERE id=?", issue)
+    n.db.run("UPDATE stories SET sent=NULL WHERE edition=?", issue)
+    n.whatsapp.sent.clear()
+    link = n.whatsapp.link
+
+    async def refuse_carousel(*args):
+        request = httpx.Request("POST", "https://wa.test")
+        raise httpx.HTTPStatusError("refused", request=request, response=httpx.Response(400))
+
+    async def fail_second(*args):
+        if n.whatsapp.sent:
+            raise httpx.ConnectError("offline")
+        return await link(*args)
+
+    monkeypatch.setattr(n.whatsapp, "carousel", refuse_carousel)
+    monkeypatch.setattr(n.whatsapp, "link", fail_second)
+    with pytest.raises(httpx.ConnectError):
+        await edition.send_news(n, r, issue)
+    assert len(n.db.all("SELECT id FROM stories WHERE sent IS NOT NULL")) == 1
+    monkeypatch.setattr(n.whatsapp, "link", link)
+    await edition.send_news(n, r, issue)
+    links = [args for kind, args, _ in n.whatsapp.sent if kind == "link"]
+    assert len(links) == 2 and links[0][2] != links[1][2]
+    assert all("\n" in body and "http" not in body for body, *_ in links)
+    assert n.db.one("SELECT status FROM editions WHERE id=?", issue)["status"] == "sent"
+
+
+async def test_editorial_check_includes_headings_and_skips_quiz_for_sensitive_news(n, monkeypatch):
+    original = (await n.writer.news([], "")).items[0].model_dump()
+    source = schemas.Source(url="https://site.test/report", outlet="Veículo", title="A Lumen anunciou uma mudança", excerpts=[])
+    with pytest.raises(ValueError, match="section_headings"):
+        schemas.NewsItem.model_validate({**original, "section_headings": ["O que muda?"]})
+    attempts = []
+
+    async def draft(*args):
+        heading = "A regra já vale" if not attempts else "Quando a regra passa a valer?"
+        attempts.append(args[2])
+        return schemas.News(items=[schemas.NewsItem.model_validate({
+            **original, "section_headings": [None, heading], "heavy": True,
+        })])
+
+    async def check(text, _):
+        if "A regra já vale" in text:
+            return schemas.Check(result="silent", reason="A fonte não informa que a regra já vale.")
+        assert "Quando a regra passa a valer?" in text
+        return schemas.Check(result="supports", reason="A regra ainda vai entrar em vigor.")
+
+    monkeypatch.setattr(n.writer, "news", draft)
+    monkeypatch.setattr(n.checker, "check", check)
+    [(item, _)] = await edition._write_news(n, [source], "", [], set())
+    assert len(attempts) == 2 and "não informa" in attempts[1]
+    assert item.quiz and await edition._quiz(n, item, source) is None
 
 
 async def test_received_stories_become_files_the_agent_can_grep(n, drain):
@@ -60,7 +125,7 @@ async def test_received_stories_become_files_the_agent_can_grep(n, drain):
 
 
 def story(edition, tag, **k):
-    from furo.db import iso, now
+    from nino.db import iso, now
     return {"topic": "tecnologia", "tags": [tag], "sent": iso(now()), "edition": edition, "feedback": None, "feedback_at": None, "finished": 0, "asked": 0,
             "quiz": None, "source": 0, "bounced": False, "opens": 0, "edition_opened": False, **k}
 
@@ -122,7 +187,14 @@ def test_page_api(cli):
     url = f"/api/stories/{s['token']}"
     assert cli.get(url).status_code == 401 and cli.get("/api/stories/nope", headers=AUTH).status_code == 404
     d = cli.get(url, headers=AUTH).json()
-    assert d["article"] and d["quiz"]["result"] is None and "correct_index" not in str(d) and len(d["others"]) == 1 and d["whatsapp"] == "55119999"
+    assert d["article"] and d["quiz"]["result"] is None and "correct_index" not in str(d) and len(d["tones"]) == 5 and d["whatsapp"] == "55119999"
+    data = s["data"]
+    data.pop("section_headings", None)
+    db.run("UPDATE stories SET data=? WHERE id=?", json.dumps(data), s["id"])
+    assert cli.get(url, headers=AUTH).json()["section_headings"] is None
+    data["section_headings"] = ["O que muda?", *([None] * (len(data["article"]) - 1))]
+    db.run("UPDATE stories SET data=? WHERE id=?", json.dumps(data), s["id"])
+    assert cli.get(url, headers=AUTH).json()["section_headings"] == data["section_headings"]
 
     v = {"visit": "abcdefgh1", "active": 12, "scroll": 60}
     assert cli.post(f"{url}/visit", json=v, headers=AUTH).status_code == 204
@@ -135,9 +207,9 @@ def test_page_api(cli):
     q = next(x for x in (s["data"]["quiz"], stories.activity(db, cli.reader)[1]["data"]["quiz"]) if x)
     right = q["correct_index"]
     r = cli.post(f"{url}/quiz", json={"choice": right}, headers=AUTH).json()
-    assert r["correct"] and r["score"] == {"right": 1, "played": 1}
+    assert r["correct"] and r["streak"]["days"] == 1 and r["streak"]["today"] and r["streak"]["week"][-1] == "done"
     again = cli.post(f"{url}/quiz", json={"choice": (right + 1) % 3}, headers=AUTH).json()
-    assert again["correct"] and again["score"]["played"] == 1  # the first answer counts
+    assert again["correct"] and again["streak"]["days"] == 1  # the first answer counts
 
     assert cli.post(f"{url}/feedback", json={"value": "less"}, headers=AUTH).status_code == 204
     assert cli.get(url, headers=AUTH).json()["feedback"] == "less"
@@ -145,12 +217,14 @@ def test_page_api(cli):
     assert cli.get(url, headers=AUTH).json()["feedback"] is None
 
 
-def test_challenge_is_made_after_the_first_visit(cli):
+def test_challenge_is_made_only_when_opened(cli):
     db = cli.app.state.n.db
     url = f"/api/stories/{stories.activity(db, cli.reader)[0]['token']}"
     db.run("DELETE FROM seen")  # the fake web has only two stories
     assert not db.one("SELECT 1 FROM tasks WHERE kind='challenge'")
     cli.post(f"{url}/visit", json={"visit": "abcdefgh1", "active": 2, "scroll": 10}, headers=AUTH)
+    assert not db.one("SELECT 1 FROM tasks WHERE kind='challenge'")  # reading a story does not pay for a game
+    assert cli.get(f"{url}/challenge", headers=AUTH).json()["status"] == "making"
     wait(lambda: db.one("SELECT 1 FROM games WHERE kind='challenge'"))
     d = cli.get(f"{url}/challenge", headers=AUTH).json()
     assert d["status"] == "ready" and len(d["headlines"]) == 3 and d["result"] is None and "fake" not in str(d)
@@ -168,9 +242,9 @@ def test_mobile():
 async def test_number_left_on_the_site_starts_the_welcome(n, drain):
     phone = "5583999990000"
     assert await signup.invite(n, phone) == "write" and not n.whatsapp.sent  # no template: only they can start
-    n.cfg.template_welcome = "furo_welcome"
+    n.cfg.template_welcome = "nino_welcome"
     assert await signup.invite(n, phone) == "sent" and await signup.invite(n, phone) == "sent"
-    assert [(k, a) for k, a, _ in n.whatsapp.sent] == [("template_text", ("furo_welcome", [], "hi:start", "hi:no"))]  # once a day
+    assert [(k, a) for k, a, _ in n.whatsapp.sent] == [("template_text", ("nino_welcome", [], "hi:start", "hi:no"))]  # once a day
     assert not n.tick()["editions"]
     n.receive(Incoming(phone=phone, id="a", kind="button", text="Vamos", button="hi:start"), "a")
     await drain(n)
@@ -186,7 +260,7 @@ async def test_number_left_on_the_site_starts_the_welcome(n, drain):
 async def test_signup_uses_the_id_whatsapp_knows(n, monkeypatch):
     async def template(*a):
         return {"contacts": [{"wa_id": "558399990000"}]}
-    n.cfg.template_welcome = "furo_welcome"
+    n.cfg.template_welcome = "nino_welcome"
     monkeypatch.setattr(n.whatsapp, "template_text", template, raising=False)
     assert await signup.invite(n, "5583999990000") == "sent"
     assert n.db.one("SELECT phone FROM readers")["phone"] == "558399990000"

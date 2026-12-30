@@ -1,7 +1,7 @@
 import json
 
-from furo import schemas as S
-from furo.whatsapp import Incoming
+from nino import schemas as S
+from nino.whatsapp import Incoming
 
 PHONE = "5583999990000"
 
@@ -74,7 +74,7 @@ async def test_answer_games_and_score(n, drain):
     assert n.db.score(reader(n)["id"]) == (1, 2)
     shown = [s[1] for s in n.whatsapp.sent if s[0] == "link"]
     lie, gap = next(a for a in shown if "Você pegou a mentira" in a[0]), next(a for a in shown if "Era *o código*" in a[0])
-    assert "aosfatos.org" in lie[1] and lie[3].endswith(".png")  # the button goes under the image
+    assert "aosfatos.org" in lie[1] and lie[3].endswith(".jpg")  # the button goes under the image
     assert "Seu placar: 1 de 2" in gap[0] and not any("http" in a[0] for a in shown)
 
 
@@ -109,7 +109,7 @@ async def test_not_worth_checking_becomes_conversation(n, drain):
     says(n, "bom dia " + "com muita paz e alegria " * 20)
     await drain(n)
     assert len(asked) == 2 and n.whatsapp.sent == [] and not n.db.one("SELECT * FROM fact_checks")
-    n.db.enqueue("check_claim", r["id"], {"text": "bom dia", "asked": True})  # requested by Furo: no going around in circles
+    n.db.enqueue("check_claim", r["id"], {"text": "bom dia", "asked": True})  # requested by nino: no going around in circles
     await drain(n)
     assert len(asked) == 2 and n.whatsapp.kinds() == ["text"]
 
@@ -146,17 +146,24 @@ async def test_outside_window_holds_and_delivers_later(n, drain):
     assert n.whatsapp.kinds() == ["carousel", "buttons"]
 
 
-async def test_template_opens_the_day_outside_window(n, drain):
-    n.cfg.template_news = "furo_news"
+async def test_template_links_outside_window(n, drain):
+    n.cfg.template_news_url = "nino_news_url"
     await onboard(n, drain)
     n.whatsapp.sent.clear()
-    n.db.run("UPDATE editions SET status='making'"), n.db.run("DELETE FROM tasks"), n.db.run("UPDATE readers SET last_incoming='2000'")
+    n.db.run("UPDATE editions SET status='making'")
+    n.db.run("UPDATE stories SET sent=NULL")
+    n.db.run("DELETE FROM tasks")
+    n.db.run("UPDATE readers SET last_incoming='2000'")
     n.request_edition(reader(n)["id"])
     await drain(n)
-    assert n.whatsapp.kinds() == ["template_text"]
+    assert n.whatsapp.kinds() == ["template_link", "template_link"]
+    for (_, args, _), row in zip(n.whatsapp.sent, n.db.all("SELECT token,data,sent FROM stories ORDER BY position"), strict=True):
+        data = json.loads(row["data"])
+        assert args == ("nino_news_url", [data["headline"], data["summary"]], row["token"]) and row["sent"]
+    assert not n.db.window_open(reader(n)["id"])
     says(n, "Ler agora", "button", button="open:news")
     await drain(n)
-    assert n.whatsapp.kinds() == ["template_text", "carousel", "buttons"]
+    assert n.whatsapp.kinds() == ["template_link", "template_link"]
 
 
 async def test_long_text_and_links_are_checked_without_asking(n, drain):
@@ -234,7 +241,7 @@ async def test_old_events_never_become_news(n):
 async def test_known_outlets_come_first(n):
     from conftest import PAGE, PAGE2
 
-    from furo.news import Hit, known
+    from nino.news import Hit, known
     assert known("https://www.gov.br/x") and known("https://science.nasa.gov/x") and known("https://www1.folha.uol.com.br/x") and known("https://web.mit.edu/x")
     assert not known("https://karlobag.eu/x") and not known("https://fakeg1.globo.com.evil.net/x") and not known("https://notbbc.com/x")
     pages = {"https://obscure.net/1": PAGE, "https://bbc.com/1": PAGE, "https://reuters.com/2": PAGE2}

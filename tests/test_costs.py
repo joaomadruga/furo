@@ -6,11 +6,11 @@ from threading import Thread
 
 import pytest
 
-from furo import costs
-from furo import schemas as S
-from furo.config import Config
-from furo.db import Database
-from furo.llm import OpenAI
+from nino import costs
+from nino import schemas as S
+from nino.config import Config
+from nino.db import Database
+from nino.llm import OpenAI
 
 
 @pytest.fixture

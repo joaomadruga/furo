@@ -3,14 +3,16 @@ from datetime import date, timedelta
 
 import httpx
 import pytest
+from PIL import Image, ImageChops, ImageSequence, ImageStat
 from test_flows import reader, says
 
-from furo import language
-from furo import schemas as S
-from furo import stories
-from furo.db import iso, now
-from furo.render import onboarding as art
-from furo.render.stickers import STICKERS
+from nino import language
+from nino import schemas as S
+from nino import stories, streak
+from nino.db import iso, now
+from nino.render import onboarding as art
+from nino.render.photo import usable
+from nino.render.stickers import STICKERS
 
 
 def turn(**k):
@@ -20,9 +22,28 @@ def turn(**k):
 def test_every_picture_ships_with_the_code():
     for code in language.NAMES:
         with language.using(code):
-            assert {f.stem for f in (art.FOLDER / code).glob("*.png")} == set(art.pictures())
+            assert {f.stem for f in (art.FOLDER / code).glob("*.jpg")} == set(art.pictures())
             assert all(len(t.button) <= 20 for t in art.TOPICS.values())
     assert {f.stem for f in art.FOLDER.glob("*.webp")} == {f"sticker-{k}" for k in STICKERS}
+
+
+def test_stickers_fit_whatsapp_and_loop():
+    """WhatsApp takes 512×512, up to 500 KB and 10 seconds. The end meets the beginning."""
+    for name, sticker in STICKERS.items():
+        f = art.FOLDER / f"sticker-{name}.webp"
+        with Image.open(f) as im:
+            frames = [x.convert("RGBA").copy() for x in ImageSequence.Iterator(im)]
+        assert frames[0].size == (512, 512) and f.stat().st_size <= 500_000 and sticker.seconds <= 10
+        change = ImageStat.Stat(ImageChops.difference(frames[0], frames[-1])).mean
+        assert max(change) < 1
+        assert all(x.getchannel("A").getbbox()[k] >= 8 for x in frames for k in (0, 1)) and all(x.getchannel("A").getbbox()[k] <= 504 for x in frames for k in (2, 3))
+
+
+def test_every_photo_has_its_credit_and_source():
+    readme = (art.PHOTOS / "README.md").read_text()
+    for f in art.PHOTOS.glob("*.jpg"):
+        assert f"`{f.name}`" in readme and usable(f.read_bytes())
+    assert all(t.credit for t in art.TOPICS.values())
 
 
 async def first_game(n, drain):
@@ -44,7 +65,8 @@ async def test_typed_answer_and_double_tap(n, drain):
     says(n, "de novo", "button", button=f"game:{game['id']}:{choice}")
     await drain(n)
     assert n.db.score(reader(n)["id"]) == (1, 1)
-    assert "streak de 1 dia" in str(n.whatsapp.sent)
+    assert "amanhã cedo" in str(n.whatsapp.sent) and "streak" not in str(n.whatsapp.sent)
+    assert streak.of(n.db, reader(n)["id"])["days"] == 0  # only the Manchete furada moves the streak
     assert "aosfatos.org" in str(n.whatsapp.sent)
     assert n.whatsapp.kinds().count("carousel") == 2
     assert n.db.one("SELECT status FROM editions")["status"] == "sent"
@@ -61,7 +83,7 @@ async def test_game_expires_and_late_tap_cannot_resend(n, drain):
     assert n.db.one("SELECT status FROM editions")["status"] == "sent"
 
 
-async def test_next_morning_game_and_streak(n, drain, monkeypatch):
+async def test_playing_brings_another_game_the_next_morning(n, drain, monkeypatch):
     await first_game(n, drain)
     says(n, "a")
     await drain(n)
@@ -72,7 +94,7 @@ async def test_next_morning_game_and_streak(n, drain, monkeypatch):
     await drain(n)
     says(n, "b")
     await drain(n)
-    assert "streak de 2 dias" in str(n.whatsapp.sent)
+    assert str(n.whatsapp.sent).count("amanhã cedo") == 2
     assert len(n.db.all("SELECT 1 FROM editions WHERE status='sent'")) == 2
 
 
@@ -161,7 +183,7 @@ async def test_abandoned_onboarding_stays_pending_without_editions(n, drain):
 def test_old_database_gets_the_column(tmp_path):
     import sqlite3
 
-    from furo.db import Database
+    from nino.db import Database
     c = sqlite3.connect(tmp_path / "old.db")
     c.execute("CREATE TABLE readers(phone TEXT PRIMARY KEY, id TEXT UNIQUE NOT NULL, name TEXT, active INTEGER NOT NULL DEFAULT 1, last_incoming TEXT, created TEXT NOT NULL)")
     c.execute("INSERT INTO readers(phone,id,created) VALUES('1','a','2026')")

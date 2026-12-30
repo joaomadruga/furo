@@ -4,11 +4,11 @@ import pytest
 from conftest import FakeEars, FakeLLM, FakeWeb, FakeWhatsApp
 from fastapi.testclient import TestClient
 
-from furo import leads
-from furo import schemas as S
-from furo.app import create_app
-from furo.transcribe import Whisper
-from furo.whatsapp import Incoming
+from nino import leads
+from nino import schemas as S
+from nino.app import create_app
+from nino.transcribe import Whisper
+from nino.whatsapp import Incoming
 
 AUTH = {"authorization": "Bearer site"}
 TYPED, OTHER = "5583999990000", "5511988887777"

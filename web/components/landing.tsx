@@ -39,7 +39,7 @@ export function Landing({ initial }: { initial: Language }) {
       <div className={styles.intro} data-intro aria-hidden="true"><Name /></div>
 
       <header className={styles.bar}>
-        <a href="#start"><img src="/nino.svg" alt="nino" width={362} height={131} /></a>
+        <a href="#start"><img src="/logo.svg" alt="nino" width={362} height={131} /></a>
         <nav>
           <button type="button" className={styles.language} lang={LOCALE[other]} onClick={change}>{t.other}</button>
           <a className={styles.jump} href="#start">{t.start}</a>

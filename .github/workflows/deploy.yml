@@ -1,10 +1,10 @@
-# Tests furo and deploys it to the Sprite on every push to main.
+# Tests nino and deploys it to the Sprite on every push to main.
 # The only secret here is SPRITE_TOKEN. The app's keys stay in the Sprite's .env.
 name: deploy
 on:
   push:
     branches: [main]
-    paths: [furo/**, bridge/**, tests/**, deploy/**, pyproject.toml, uv.lock, .github/workflows/deploy.yml]
+    paths: [nino/**, bridge/**, tests/**, deploy/**, pyproject.toml, uv.lock, .github/workflows/deploy.yml]
   workflow_dispatch:
 permissions:
   contents: read

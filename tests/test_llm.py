@@ -6,9 +6,9 @@ from threading import Thread
 import pytest
 from langchain_core.messages import HumanMessage
 
-from furo import schemas as S
-from furo.config import Config
-from furo.llm import REASONING_HEADROOM, OpenAI
+from nino import schemas as S
+from nino.config import Config
+from nino.llm import REASONING_HEADROOM, OpenAI
 
 
 def answer(text):
@@ -58,7 +58,7 @@ async def test_structured_request(api):
     assert d["text"]["format"]["type"] == "json_schema" and d["text"]["format"]["strict"] is True
 
 
-@pytest.mark.parametrize("kind", [S.SearchPlan, S.Selection, S.Reading, S.Check, S.Ruling, S.Triage, S.News, S.ReadingQuestion, S.HostTurn, S.GapStory, S.FakeStory, S.Artwork, S.MemoryUpdate])
+@pytest.mark.parametrize("kind", [S.SearchPlan, S.Selection, S.Reading, S.Check, S.Ruling, S.Triage, S.News, S.ReadingQuestion, S.HostTurn, S.GapStory, S.FakeStory, S.DrawingIdeas, S.Drawing, S.DrawingCheck, S.MemoryUpdate])
 async def test_schemas_fit_strict_mode(api, kind):
     llm, seen, texts = api
     texts += ["{}"] * 3

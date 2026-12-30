@@ -1,6 +1,6 @@
 ---
-name: furo
-source: furo-brand-book.html
+name: nino
+source: nino-brand-book.html
 colors:
   ink: "#16141F"
   air: "#F8F9FC"
@@ -14,18 +14,19 @@ colors:
   night: "#1B1730"
   milk: "#FFFFFF"
 typography:
-  headline: { fontFamily: Literata, fontWeight: 600, letterSpacing: -0.034em, lineHeight: 1.05 }
-  display: { fontFamily: Gabarito, fontWeight: 800, letterSpacing: -0.03em, lineHeight: 1.0 }
+  headline: { fontFamily: Literata, fontWeight: 600, letterSpacing: -0.034em, lineHeight: 1.0 }
   body: { fontFamily: Schibsted Grotesk, fontWeight: "450-680" }
   data: { fontFamily: Geist Mono, fontWeight: 500 }
 rounded: { panel: 44px, pill: 9999px }
 ---
 
-# furo: design
+# nino: design
 
-Padrão visual do projeto, tirado de [`furo-brand-book.html`](furo-brand-book.html). **Se os dois divergirem, vale o brand book.** A versão clara e colorida, em [`furo-brand-book-light.html`](furo-brand-book-light.html), não é mais usada.
+Padrão visual do projeto, tirado de [`nino-brand-book.html`](nino-brand-book.html). **Se os dois divergirem, vale o brand book.** A versão clara e colorida, em [`furo-brand-book-light.html`](furo-brand-book-light.html), não é mais usada.
 
-O código usa as mesmas cores em [`furo/render/kit.css`](furo/render/kit.css), que é o kit dado ao Redator.
+O produto se chama **nino**, sempre em minúsculas e sem til. Antes se chamava furo. Neste guia, "furo" é só a palavra comum, a abertura por onde a luz entra.
+
+O código usa as mesmas cores em [`nino/render/kit.css`](nino/render/kit.css), que é o kit dos modelos e das ilustrações.
 
 Salvo indicação, medidas em px valem para imagens de 1080 px de largura. Itens com **≈** foram lidos das peças prontas ou convertidos do CSS da capa interativa; os demais são regra escrita no brand book.
 
@@ -60,18 +61,18 @@ Salvo indicação, medidas em px valem para imagens de 1080 px de largura. Itens
 | Ink | Todas as palavras, o logo, o Peek, os botões e as pílulas |
 | Air | O ponto claro da luz e o texto sobre Ink ou Night |
 | Milk | Painéis e as marcas do Peek |
-| Sky, Butter, Apricot, Coral, Blush, Lilac, Mint | Só como luz, misturadas. Nunca um fundo chapado |
+| Sky, Butter, Apricot, Coral, Blush, Lilac, Mint | Como luz, misturadas, e nas ilustrações. Nunca um fundo chapado |
 | Night | A página Extra |
 
 Só dentro de uma luz: Yolk `#FFC23A`, Flame `#FF5A36`, Plum `#4A2A5E`, Mist `#DCE3EC`, Fog `#EEF1F5`.
 
-- **Exceções do app:** os desenhos das capas e dos assuntos usam as cores suaves em formas, e o quiz do site usa Mint e Blush para certo e errado.
+- **Exceção do app:** o quiz do site usa Mint e Blush para certo e errado.
 - Contraste: o brand book pede 7:1. O código reprova abaixo de **4,5:1**, ou 3:1 a partir de 60 px.
 
 ## 3. Luz
 
 ### Da foto (padrão da capa)
-Toda manhã o código tira as cores da foto principal, espalha a partir do furo, suaviza e põe grão. A função de referência é `fromPhoto()` no brand book:
+Toda manhã o código tira as cores da foto principal, espalha a partir do furo, suaviza e põe grão. A função de referência é `fromPhoto()` no brand book, e a versão em Python está em [`nino/render/light.py`](nino/render/light.py):
 
 1. Desenhar a foto, em modo *cover*, em 33 × 35 px dentro de uma tela de 68 × 85, na posição (17, 10).
 2. Estender as bordas até preencher a tela e converter para OKLab.
@@ -82,7 +83,7 @@ Toda manhã o código tira as cores da foto principal, espalha a partir do furo,
 
 ### As cinco luzes
 
-No código são gradientes CSS sem grão (`--first-light`, `--clear`, `--blossom`, `--overcast`, `--extra`), aproximados da receita abaixo. As capas de notícia sorteiam entre as três primeiras; notícia pesada usa Overcast.
+No código são `--first-light`, `--clear`, `--blossom`, `--overcast` e `--extra`, calculadas pela receita abaixo e com grão. As capas sem foto sorteiam entre as três primeiras; notícia pesada usa Overcast. `--halo: x y raio`, em frações da página, põe o ponto mais claro atrás do Peek.
 
 | Luz | Quando |
 |---|---|
@@ -106,6 +107,7 @@ const LIGHTS = {
 // g = peso * exp(-1.6 * (((u-x)/raioX)**2 + ((v-y)/raioY)**2))
 ```
 
+- **Na página da notícia**, a luz é sempre a da foto (ou da capa, sem foto): a receita acima reduzida a cinco cores, em `nino/tones.py`. As cinco luzes ficam para as peças sem imagem.
 - Com Peek na página, o ponto mais claro fica **atrás dele**.
 - **Grão:** ruído fino, cerca de 5 níveis em 255, aplicado por último e nunca sobre fotos.
 
@@ -113,21 +115,21 @@ const LIGHTS = {
 
 | Fonte | Uso | Ajuste |
 |---|---|---|
-| **Gabarito ExtraBold** | Títulos curtos, letras e rótulos grandes | Tracking -3%, entrelinha 1.0 |
 | **Literata SemiBold** | Manchetes e uma palavra grande | Tamanho óptico 38, tracking -3.4%, entrelinha 1.0 |
 | **Schibsted Grotesk** | Tudo que se lê ou toca | Pesos 450 a 680 |
 | **Geist Mono Medium** | Datas, créditos e fatos preenchidos pela máquina | Tracking -2%, ou -4% em cards |
 
-As quatro usam a SIL Open Font License. As versões completas, com todos os acentos do português, estão em `furo/render/assets/`.
+As três usam a SIL Open Font License. O site ainda usa também a Gabarito. As versões completas, com todos os acentos do português, estão em `nino/render/assets/`.
 
 **Tamanhos mínimos**
 
 | Texto | Imagem de 1080 px | Card de 1200 px |
 |---|---|---|
 | Manchete | 104 | 84 |
-| Leitura | 44 (40 em afirmações e revelações) | 44 (fonte da notícia) |
-| Rótulos | 40 | Não usa |
-| Crédito da foto | 30 | 34 |
+| Leitura | 44 (40 em afirmações e revelações) | Não usa |
+| Rótulos | 40 | 40 (34 ao lado de foto ou ilustração) |
+| Fonte da notícia ou da checagem | 32 | 32 |
+| Crédito da foto | 30 | 30 |
 
 **Limites de texto.** Passou do limite, reescreva; não reduza abaixo do mínimo.
 
@@ -150,15 +152,16 @@ As quatro usam a SIL Open Font License. As versões completas, com todos os acen
 ## 6. Marca
 
 ### Logo
-- O "o" é primeiro uma letra. A cauda faz dele um balão de conversa e o furo é uma **abertura real**, que deixa ver a página.
+- O n e o i vêm da Literata, a fonte das manchetes. O "o" parte do da Literata, com um furo oval mais aberto e um rabinho pontudo, como as serifas. Os três já estão em contornos: não digitar o nome na fonte.
+- O "o" é primeiro uma letra. O rabinho lembra um balão de conversa e o furo é uma **abertura real**, que deixa ver a página.
 - **Cor:** Ink em qualquer página clara, liso, sem contorno.
 - **Branco**, liso, só sobre Ink, Night ou Extra.
 - **O "o"** sozinho quando o nome já aparece; **Peek** em ícones pequenos e figurinhas.
-- **Respiro:** um furo de cada lado. **Mínimo:** 60 px na tela, 15 mm impresso. Nas peças, 150 a 220 px.
+- **Respiro:** um furo de cada lado. **Mínimo:** 60 px na tela, 15 mm impresso. Nas peças, 232 px, ou 180 px ao lado de uma foto ou ilustração. Como as letras são as da manchete, deixar um respiro entre os dois, para o logo não parecer a primeira linha do título. A proporção é 362,3 × 131.
 - **Não** contornar, preencher com cor, inclinar, pôr sobre foto nem redesenhar.
 
 ### Peek
-O mascote é o "o" acordado: **Ink em qualquer luz, com duas marcas brancas**. Só as figurinhas levam contorno branco, porque o preto some no modo escuro do WhatsApp.
+O mascote é o "o" acordado, com o corpo mais redondo que o da letra: **Ink em qualquer luz, com duas marcas brancas**. Só as figurinhas levam contorno branco, porque o preto some no modo escuro do WhatsApp.
 
 - Sem globo ocular, boca, braços ou sobrancelhas. O comprimento e a curva das marcas fazem a atuação.
 - Olha para a história. Pode espiar o leitor, mas não encara.
@@ -175,7 +178,7 @@ O mascote é o "o" acordado: **Ink em qualquer luz, com duas marcas brancas**. S
 | Not sure | Falta contexto | `peek-not-sure` |
 | Thinking | Preparando uma resposta | `peek-thinking` |
 
-Outros SVGs: `furo-wordmark`, `furo-wordmark-white`, `furo-o`, `peek-icon`. Todos podem ser baixados nos botões do brand book.
+Outros SVGs: `nino-wordmark`, `nino-wordmark-white`, `nino-o`, `peek-icon`. Todos podem ser baixados nos botões do brand book.
 
 ### Forma do furo
 Silhueta que recorta as fotos e forma o corpo do Peek, em `viewBox="-44 -47 92 96.5"`:
@@ -198,16 +201,24 @@ O mesmo conjunto serve a palpites e checagens. **Mostre sempre a palavra junto**
 
 ## 8. Peças no WhatsApp
 
-O Redator escreve HTML e CSS com o kit, e o código renderiza e mede. As artes prontas em `furo/render/modelos.py` entram quando a dele não passa.
+Todas as peças usam os modelos de `nino/render/ready_made.py`; o código renderiza e mede. **A ordem é sempre a mesma:** logo e nome da peça no topo, um elemento principal, e a fonte pequena embaixo. O logo e o nome do jogo nunca saem.
 
 | Peça | Tamanho | Conteúdo |
 |---|---|---|
-| Manchete furada | 1200 × 628 | A manchete com um furo; depois, a manchete completa e a fonte |
-| Capa da notícia | 1190 × 700 (17:10) | Um desenho inteiro, a manchete e o veículo |
+| Manchete furada | 1200 × 628 | O nome do jogo e a manchete com um furo; depois, a mesma manchete com o furo preenchido pela resposta, a foto ou a ilustração, e a fonte |
+| Capa da notícia | 1190 × 700 (17:10) | A foto da história no furo, ou uma ilustração, com o logo, a manchete e o veículo |
 | Qual é a falsa? | 1080 × 1080, três no carrossel | Rótulo do jogo, letra e manchete. O rótulo é obrigatório nos três: um print nunca pode parecer notícia |
-| Veredito | 1080 × 1080 | A afirmação entre aspas, o sinal, a palavra e a fonte |
+| Veredito | 1080 × 1080 | A afirmação entre aspas, o sinal, a palavra, o motivo, a fonte e a hora |
+| Assuntos das boas-vindas | 1080 × 1080 | Uma foto real, o nome do assunto e o crédito |
+| Figurinhas | 512 × 512, WebP animado | Peek, com o motor de movimento do brand book |
 
-**O WhatsApp corta a imagem do carrossel sozinho.** Cartão com texto: formato largo, cerca de 17:10. Cartão sem texto: quadrado. A proporção varia com o aparelho, então na capa da notícia o texto e o logo ficam a 68 px das laterais e 54 px do topo e da base, e o desenho aparece inteiro. O código confere.
+**O WhatsApp corta a imagem do carrossel sozinho.** Cartão com texto: formato largo, cerca de 17:10. Cartão sem texto: quadrado. A proporção varia com o aparelho, então na capa da notícia o texto e o logo ficam a 68 px das laterais e 54 px do topo e da base. O código confere.
+
+**Foto no furo.** A foto preenche o canto superior direito, sem respiro no topo nem na direita, e deixa um respiro embaixo (60 px na capa). O círculo é maior que a imagem e continua para fora dela, com o canto caindo dentro dele. A forma nunca é completada nem deformada: o lado esquerdo, o rabicho e a base aparecem inteiros. O rabicho do balão e o lado do texto continuam inteiros. O texto fica a pelo menos 28 px dela.
+
+**De onde vem a foto.** Da página da própria notícia: é a imagem que o veículo escolheu para compartilhar. A fonte da foto é o veículo, que já aparece na peça; não há linha de crédito para o fotógrafo. O Redator olha a foto antes e confia na escolha do veículo: foto de arquivo vale. Ele só recusa ilustração, logo, montagem, imagem com texto ou marca-d'água por cima, cena de sofrimento e foto que acuse alguém do que a notícia não diz. Sem foto boa, entra uma ilustração; em notícia pesada, só as palavras. As das boas-vindas estão em [`nino/render/assets/photos`](nino/render/assets/photos/README.md), com fonte e licença.
+
+**Ilustração, só quando não há foto.** Um objeto só, da própria notícia, que se reconhece pela silhueta. Traço Ink de 12 unidades em 600, cantos redondos, preenchido com as cores do kit, solto sobre a luz e sem fundo. O Redator propõe três objetos e desenha os três; um segundo olhar diz o que um estranho veria, e o melhor entra. Se nenhum serve, tenta mais três; depois disso, entra o Peek. Nunca em notícia pesada, nunca pessoas, logos ou letras. É a única exceção à regra de que as cores suaves só existem como luz.
 
 | Veredito | Sinal |
 |---|---|
@@ -253,7 +264,7 @@ Frases curtas e palavras simples. Diga a fonte. No máximo uma piada por ediçã
 | Diga | Não diga | Por quê |
 |---|---|---|
 | Call | Bet | Não há dinheiro nem prêmio |
-| Here's what happened | The scoop | O furo escolhe, explica e acompanha; não fez a reportagem |
+| Here's what happened | The scoop | O nino escolhe, explica e acompanha; não fez a reportagem |
 | Back at 18:00 | Stay tuned | Dê uma hora com que se possa contar |
 | O número, com a fonte | Uma porcentagem chutada | Só porcentagens vindas de uma fonte |
 
@@ -277,13 +288,26 @@ Frases curtas e palavras simples. Diga a fonte. No máximo uma piada por ediçã
 | O furo volta | Até 4.76 s |
 | Luz | Deriva até 5% da página; troca em menos de 1 s |
 
+No site, a resposta da Manchete furada **abre** o furo e fura o dia no cartão da semana: um papel Ink com furos, e uma luz só atrás de todos. Os papéis do furador são a única coisa que voa, junto com os polegares da opinião.
+
+### Figurinhas
+O movimento vem do motor aprovado no brand book, copiado sem mudanças em `nino/render/assets/peek.js`. Não se desenha movimento novo à mão.
+
+| Figurinha | Movimento | Duração |
+|---|---|---|
+| Boas-vindas | `hole`: vira um furo, espia lá de dentro e salta de volta | 8 s |
+| Acertou | `done`: quica e comemora | 4 s |
+| Errou | `blocked`: balança a cabeça | 4 s |
+
+A duração é múltipla de 4 s, uma respiração do Peek, para o fim emendar no começo. Limites do WhatsApp: 512 × 512, 500 KB e 10 s. A API não aceita GIF; a figurinha animada toca sozinha.
+
 Com `prefers-reduced-motion`, logo e luz ficam parados e o Peek só se move quando pedido.
 
 ## 11. Acessibilidade
 
 - Contraste de 4,5:1 no pior ponto do fundo; 3:1 a partir de 60 px.
 - Nenhum significado depende só da cor.
-- **Alt text:** a notícia primeiro, depois o design. Ex.: "Furo cover for Maya, Thursday 2 April. Photo: a rocket lifting off. Headline: Round the Moon, then home."
+- **Alt text:** a notícia primeiro, depois o design. Ex.: "nino cover for Maya, Thursday 2 April. Photo: a rocket lifting off. Headline: Round the Moon, then home."
 
 ## 12. Antes de publicar uma peça
 
@@ -295,4 +319,4 @@ Com `prefers-reduced-motion`, logo e luz ficam parados e o Peek só se move quan
 - [ ] Notícia pesada está sem Peek, nome, palpite e piada?
 - [ ] Os dados de exemplo foram trocados?
 
-**Pendências do brand book:** testar grão e gradientes na compressão do WhatsApp (iPhone e Android), testar a leitura do logo com quem não o conhece, verificar as marcas "furo" e "Peek" e conferir as regras de uso de cada foto.
+**Pendências do brand book:** testar grão e gradientes na compressão do WhatsApp (iPhone e Android), testar a leitura do logo com quem não o conhece, verificar as marcas "nino" e "Peek", ouvir de quem fala espanhol como soa o nome (fica a um til de *niño*) e conferir as regras de uso de cada foto.

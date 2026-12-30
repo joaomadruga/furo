@@ -6,16 +6,16 @@ import pytest
 import test_flows
 from test_flows import reader, says
 
-from furo import language
-from furo.db import Database
-from furo.flows import onboarding
+from nino import language
+from nino.db import Database
+from nino.flows import onboarding
 
 ACCENTS = re.compile("[ãõçáéíóúâêô]", re.I)
 
 
 @pytest.fixture(autouse=True)
 def _english(_portuguese, monkeypatch):
-    monkeypatch.setattr("furo.language.DEFAULT", "en")
+    monkeypatch.setattr("nino.language.DEFAULT", "en")
     monkeypatch.setattr(test_flows, "PHONE", "12125550123")
 
 
@@ -47,7 +47,9 @@ async def test_whole_welcome_in_english(n, drain):
     assert "Pick a topic" in n.whatsapp.sent[2][1]
     assert "news about science" in n.whatsapp.sent[3][1][0]
     assert "which one is fake" in n.whatsapp.sent[4][1][0]
+    assert n.whatsapp.sent[5][1][0] == "*Your news today.*"
     assert n.whatsapp.sent[5][1][1][0]["button"] == "See more"
+    assert n.whatsapp.sent[6][1][0] == "Rather listen? Tap one."
 
 
 async def test_switch_after_the_welcome_by_text(n, drain):

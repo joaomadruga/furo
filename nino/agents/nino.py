@@ -1,0 +1,116 @@
+"""nino: the conversation agent, built on deepagents. Reads memory as files and reaches the others through tools."""
+from __future__ import annotations
+
+from typing import Literal
+
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from deepagents import FilesystemPermission, create_deep_agent
+from deepagents.backends import CompositeBackend, StateBackend, StoreBackend
+from langchain.agents.middleware import ToolCallLimitMiddleware
+from langchain.tools import ToolRuntime
+from langchain_core.tools import tool
+
+from .. import interest, language, streak
+from ..memory import namespace
+from . import prompts
+
+@dataclass
+class Context:
+    reader: str
+    core: Any  # Core; typed as Any because LangChain resolves this annotation at runtime
+
+
+@tool
+async def search_news(query: str, runtime: ToolRuntime[Context]) -> str:
+    """Search recent news and return facts with their outlets. Input: a short query."""
+    sources = await runtime.context.core.reporter.about(query)
+    if not sources:
+        return "Nothing found."
+    return "<sources>\n" + "\n\n".join(f"{f.as_text()}\nURL: {f.url}" for f in sources) + "\n</sources>"
+
+
+@tool
+async def check_claim(claim: str, runtime: ToolRuntime[Context]) -> str:
+    """Start checking whether a claim is true. Only for a public fact that sources could settle. The verdict is sent later as a separate message."""
+    c = runtime.context
+    return "Started." if c.core.db.enqueue("check_claim", c.reader, {"text": claim, "asked": True}) else "Could not start."
+
+
+@tool
+async def send_game(kind: Literal["gap", "fake"], runtime: ToolRuntime[Context]) -> str:
+    """Send a game. Use it only when the reader asks to play. kind is the game the reader named:
+    'gap': "Manchete furada" or "Fill the gap", also "a furada" or "a do buraco". One TRUE headline with missing words to fill in. Nothing in it is false.
+    'fake': "Qual é a falsa?" or "Spot the fake", also "a falsa" or "a mentira". Three headlines, one of them false.
+    If they named neither, pick the one they did not play last."""
+    c = runtime.context
+    c.core.db.enqueue("game", c.reader, {"kind": kind})
+    return "It is being made and arrives in a moment."
+
+
+@tool
+async def send_edition(runtime: ToolRuntime[Context]) -> str:
+    """Send today's edition: the news of the day for this reader."""
+    c = runtime.context
+    return "It is on its way." if c.core.request_edition(c.reader) else "Today's edition was already requested or sent."
+
+
+@tool
+async def set_interest(subject: str, level: Literal["more", "less", "avoid", "keep"], runtime: ToolRuntime[Context]) -> str:
+    """Change how much of a subject the next editions bring, when the reader asks.
+    subject: the subject in the reader's language, 1 to 3 words, reusing a name from interests.md when it means the same.
+    level: 'more', 'less', 'avoid' (none at all) or 'keep' (back to normal)."""
+    c = runtime.context
+    interest.prefer(c.core.db, c.reader, subject, level)
+    return "Saved. It applies from the next edition."
+
+
+@tool
+async def set_language(to: Literal["en", "pt"], runtime: ToolRuntime[Context]) -> str:
+    """Change the language of everything nino sends to this reader, from now on. Only when the reader asks for it. en: English, pt: Portuguese."""
+    c = runtime.context
+    c.core.db.set_language(c.reader, to)
+    return f"Saved. Write this answer in {language.NAMES[to]} already."
+
+
+@tool
+async def get_score(runtime: ToolRuntime[Context]) -> str:
+    """How many games the reader got right, and their streak: days in a row answering a Manchete furada (Fill the gap)."""
+    c = runtime.context
+    a, t = c.core.db.score(c.reader)
+    s = streak.of(c.core.db, c.reader)
+    return json.dumps({"right": a, "played": t, "streak_days": s["days"], "best_streak": s["best"], "answered_today": s["today"]})
+
+
+def create_nino(model: Any, store: Any) -> Any:
+    """Its prompt carries the current language, so there is one agent per language."""
+    return create_deep_agent(
+        model=model,
+        tools=[search_news, check_claim, send_game, send_edition, set_interest, set_language, get_score],
+        system_prompt=language.prompt(prompts.NINO),
+        context_schema=Context,
+        backend=CompositeBackend(default=StateBackend(), routes={
+            "/memories/": StoreBackend(namespace=lambda rt: namespace(rt.context.reader), store=store)}),
+        memory=["/memories/profile.md", "/memories/index.md", "/memories/interests.md"],
+        permissions=[FilesystemPermission(operations=["write"], paths=["/memories/**"], mode="deny")],
+        middleware=[ToolCallLimitMiddleware(run_limit=10, exit_behavior="continue")],
+        store=store,
+        name="nino",
+    )
+
+
+def _opened(messages: list[Any]) -> set[str]:
+    return {str(c["args"].get("file_path", "")).removeprefix("/memories") for m in messages for c in getattr(m, "tool_calls", None) or [] if c["name"] == "read_file"}
+
+
+async def converse(agent: Any, ctx: Context, history: list[dict]) -> tuple[str, set[str]]:
+    """Returns the answer and the memory files it was based on."""
+    while history and history[0]["role"] != "reader":  # the conversation must start with the reader
+        history = history[1:]
+    msgs = [{"role": "user" if m["role"] == "reader" else "assistant", "content": m["text"]} for m in history]
+    r = await agent.ainvoke({"messages": msgs}, context=ctx, config={"recursion_limit": 60})
+    c = r["messages"][-1].content
+    text = (c if isinstance(c, str) else "".join(p.get("text", "") for p in c if isinstance(p, dict))).strip()
+    return text, _opened(r["messages"])
