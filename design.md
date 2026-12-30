@@ -106,6 +106,7 @@ const LIGHTS = {
 // g = peso * exp(-1.6 * (((u-x)/raioX)**2 + ((v-y)/raioY)**2))
 ```
 
+- **Na página da notícia**, a luz é sempre a da foto (ou da capa, sem foto): a receita acima reduzida a cinco cores, em `furo/tones.py`. As cinco luzes ficam para as peças sem imagem.
 - Com Peek na página, o ponto mais claro fica **atrás dele**.
 - **Grão:** ruído fino, cerca de 5 níveis em 255, aplicado por último e nunca sobre fotos.
 
@@ -276,6 +277,8 @@ Frases curtas e palavras simples. Diga a fonte. No máximo uma piada por ediçã
 | Uma piscada | Em 3.0 s |
 | O furo volta | Até 4.76 s |
 | Luz | Deriva até 5% da página; troca em menos de 1 s |
+
+No site, a resposta da Manchete furada **abre** o furo e fura o dia no cartão da semana: um papel Ink com furos, e uma luz só atrás de todos. Os papéis do furador são a única coisa que voa, junto com os polegares da opinião.
 
 Com `prefers-reduced-motion`, logo e luz ficam parados e o Peek só se move quando pedido.
 

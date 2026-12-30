@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from ..language import tr
 from ..llm import LLM
-from ..news import KNOWN_OUTLETS, Hit, News, from_house, house, known, outlet, quote_exists
+from ..news import HOUSE_NAMES, KNOWN_OUTLETS, Hit, News, from_house, house, known, outlet, quote_exists
 from ..schemas import Selection, Source, Reading, SearchPlan
 from . import prompts
 
@@ -39,7 +39,7 @@ class Reporter:
         page = await self.web.read(a.url)
         if not page:
             return None
-        l = await self.llm.structured("agent", prompts.READ, f"Subject: {subject}\nURL: {a.url}\n<page>\n{page}\n</page>", Reading, 2800)
+        l = await self.llm.structured("agent", prompts.READ, f"Subject: {subject}\nURL: {a.url}\n<page>\n{page}\n</page>", Reading, 5000)
         good = [t for t in l.excerpts if quote_exists(t.quote, page)]
         if len(good) < len(l.excerpts):
             log.info("%s: dropped %d of %d facts, quote not found", outlet(a.url), len(l.excerpts) - len(good), len(l.excerpts))
@@ -94,7 +94,8 @@ class Reporter:
                                       f"<profile>\n{profile}\n</profile>\n<sources>\n{listing}\n</sources>", Selection, 400)
         idx = [i for i in dict.fromkeys(e.indexes) if 0 <= i < len(hits)][: n + 4]
         out = []
-        for f in await self._read_many([hits[i] for i in idx], f"the main news event of the page. Today is {today}"):
+        for f in await self._read_many([hits[i] for i in idx], f"the main news event of the page. Today is {today}. The story will be told at length, so collect 10 to 16 facts when the page has them: "
+                                       "numbers, names, places, causes, what came before, reactions, exceptions and what comes next"):
             age = _age(f.happened, today)
             if age is None and from_house(f.url):
                 age = _age(f.date, today)
@@ -103,6 +104,23 @@ class Reporter:
             else:
                 out.append(f)
         return out[:n]
+
+    async def deepen(self, story: Source, n: int = 2) -> Source:
+        """One page is little for a long article. Reads who reported the same event: the outlets the page cites, or a search for it."""
+        try:
+            hits = await self.web.cited(story.url) if story.outlet in HOUSE_NAMES.values() else []
+            if len(hits) < n:
+                found = await self.web.search(story.title, period="w", limit=6)
+                hits += [a for a in found if known(a.url) and not from_house(a.url) and outlet(a.url) != story.outlet]
+            hits = list({outlet(a.url): a for a in reversed(hits)}.values())[::-1][: n + 1]  # one page of each outlet
+            more = await self._read_many(hits, f"this event, and nothing else: {story.title}. Collect 6 to 10 facts that add to these: numbers, names, causes, "
+                                               "what came before, reactions and what comes next. The page is not useful when it is about another event.\n"
+                                               + "\n".join(f"- {t.fact}" for t in story.excerpts))
+        except Exception as ex:
+            log.warning("story with a single source: %s", type(ex).__name__)
+            return story
+        log.info("%s: %d facts, %d more from %s", story.title[:60], len(story.excerpts), sum(len(m.excerpts) for m in more[:n]), [m.outlet for m in more[:n]])
+        return story.model_copy(update={"more": more[:n]})
 
     async def about(self, query: str, n: int = 3) -> list[Source]:
         """For questions in the conversation."""

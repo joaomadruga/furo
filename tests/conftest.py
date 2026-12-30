@@ -29,6 +29,12 @@ class FakeWeb:
     async def front_page(self, queries, today):
         return []
 
+    async def cited(self, url):
+        return []
+
+    async def photos(self, url):
+        return []
+
     async def read(self, url):
         return self.pages.get(url)
 

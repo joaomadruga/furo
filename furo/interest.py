@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from . import stories
+from . import stories, streak
 from .db import Database, iso, now
 from .memory import Memory, slug
 
@@ -146,10 +146,10 @@ def _story_file(s: dict) -> str:
             f"- O leitor: {did(s)}\n\n{d['summary']}\n\n" + "\n\n".join(d["article"]) + (f"\n\n## Fatos e citações da fonte\n\n{facts}" if facts else "\n"))
 
 
-def _summary_file(interests: list[Interest], rows: list[dict]) -> str:
+def _summary_file(interests: list[Interest], rows: list[dict], streak_note: str) -> str:
     lines = "\n".join(f"- {i.name}: {LABEL[i.level]} ({i.why()})" for i in interests[:30]) or "Ainda não há sinais."
     recent = "\n".join(f"- {s['day']}: {s['data']['headline']} → {did(s)} (/memories{path(s)})" for s in rows[:RECENT]) or "Nenhuma notícia enviada ainda."
-    return f"# Interesses, calculados pelo que a pessoa faz\n\n{lines}\n\n# Últimas notícias enviadas\n\n{recent}\n"
+    return f"# Interesses, calculados pelo que a pessoa faz\n\n{lines}\n\n# Últimas notícias enviadas\n\n{recent}\n\n# Streak\n\n{streak_note}\n"
 
 
 async def refresh(db: Database, memory: Memory, reader: str) -> list[Interest]:
@@ -157,5 +157,5 @@ async def refresh(db: Database, memory: Memory, reader: str) -> list[Interest]:
     rows = stories.activity(db, reader)
     interests = compute(rows, db.all("SELECT * FROM preferences WHERE reader=?", reader))
     await memory.publish(reader, {path(s): (_story_file(s), f"{s['data']['headline']} ({did(s)})") for s in rows}
-                         | {"/interests.md": (_summary_file(interests, rows), "")})
+                         | {"/interests.md": (_summary_file(interests, rows, streak.note(streak.of(db, reader))), "")})
     return interests

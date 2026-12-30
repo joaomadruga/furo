@@ -1,6 +1,7 @@
 """Contracts between the agents. Every LLM output goes through here."""
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -41,7 +42,7 @@ class Reading(LLMOutput):
     title: str = Field(default="", description="Faithful headline in the reader's language, up to 90 characters.")
     date: str = Field(default="", description="Publication date as written on the page, or empty.")
     happened: str = Field(default="", description="YYYY-MM-DD when the main event took place or was announced, only if the page lets you tell. Not the date of the page itself when it covers something older. Otherwise empty.")
-    excerpts: list[Excerpt] = Field(default_factory=list, max_length=8)
+    excerpts: list[Excerpt] = Field(default_factory=list, max_length=16)
 
 
 class Selection(LLMOutput):
@@ -56,9 +57,11 @@ class Source(BaseModel):
     date: str = ""
     happened: str = ""
     excerpts: list[Excerpt]
+    more: list["Source"] = []  # other outlets on the same event
 
     def as_text(self) -> str:
-        return f"{self.title}\n{self.outlet} {self.date}\n" + "\n".join(f"- {t.fact} [“{t.quote}”]" for t in self.excerpts)
+        return f"{self.title}\n{self.outlet} {self.date}\n" + "\n".join(f"- {t.fact} [“{t.quote}”]" for t in self.excerpts) + "".join(
+            f"\nThe same story, by {s.outlet} {s.date}\n" + "\n".join(f"- {t.fact} [“{t.quote}”]" for t in s.excerpts) for s in self.more)
 
 
 # ── Checker ─────────────────────────────────────────────────────────────────
@@ -141,7 +144,7 @@ Subject = Literal["tecnologia", "ciência", "negócios", "política", "brasil", 
 
 
 class Quiz(LLMOutput):
-    """A sentence of the article with a hole, played at the end of the page."""
+    """A sentence of the article with a hole, played before the reader gets to the answer. It moves the streak."""
     before: str = Field(description="Sentence text before the hole. May be empty.")
     answer: str = Field(description="Exact words that fill the hole, up to 24 characters.")
     after: str = Field(description="Sentence text after the hole. May be empty.")
@@ -166,8 +169,14 @@ class NewsItem(LLMOutput):
     label: str = Field(description="Names this story on a button, 1 to 3 words, up to 20 characters.")
     topic: Subject = Field(description="The broad subject.")
     tags: list[str] = Field(max_length=3, description="Specific subjects, lowercase, in the reader's language, 1 to 3 words each.")
-    article: list[str] = Field(min_length=1, max_length=6, description="The story in short paragraphs, plain text, up to 1400 characters in total.")
+    article: list[str] = Field(min_length=1, max_length=16, description="The whole story, one block per item: a paragraph, or one bullet that starts with '- '. 1800 to 2600 characters in total when the facts allow. Only **bold** is allowed.")
     quiz: Quiz | None = Field(description="Null when no fact in the article makes a good question.")
+
+    @field_validator("article")
+    @classmethod
+    def _article(cls, v: list[str]) -> list[str]:
+        """One block per item: bullets that came together are split."""
+        return [re.sub(r"^[•*–]\s+", "- ", x.strip()) for block in v for x in re.split(r"\n\s*\n|\n(?=\s*[-•]\s)", block) if x.strip()]
 
     @field_validator("headline")
     @classmethod
@@ -198,6 +207,19 @@ class NewsItem(LLMOutput):
 
 class News(LLMOutput):
     items: list[NewsItem] = Field(min_length=1, max_length=4, description="One per story, most important for this reader first.")
+
+
+# ── Photo editor ────────────────────────────────────────────────────────────
+class PhotoChoice(LLMOutput):
+    photo: int = Field(description="Number of the photo.")
+    shows: str = Field(description="What is visible in it, in English, up to 25 words. Before deciding.")
+    relevant: bool
+    paragraph: int = Field(description="Number of the block of the article that this photo illustrates.")
+    alt: str = Field(description="For someone who cannot see it: what is visible, in the reader's language, up to 120 characters.")
+
+
+class Photos(LLMOutput):
+    photos: list[PhotoChoice] = Field(description="One item for each photo received, the best for the story first.")
 
 
 # ── Podcast ─────────────────────────────────────────────────────────────────

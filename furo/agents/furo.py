@@ -13,7 +13,7 @@ from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 
-from .. import interest, language
+from .. import interest, language, streak
 from ..memory import namespace
 from . import prompts
 
@@ -77,9 +77,11 @@ async def set_language(to: Literal["en", "pt"], runtime: ToolRuntime[Context]) -
 
 @tool
 async def get_score(runtime: ToolRuntime[Context]) -> str:
-    """How many games the reader got right."""
-    a, t = runtime.context.core.db.score(runtime.context.reader)
-    return json.dumps({"right": a, "played": t})
+    """How many games the reader got right, and their streak: days in a row answering a Manchete furada (Fill the gap)."""
+    c = runtime.context
+    a, t = c.core.db.score(c.reader)
+    s = streak.of(c.core.db, c.reader)
+    return json.dumps({"right": a, "played": t, "streak_days": s["days"], "best_streak": s["best"], "answered_today": s["today"]})
 
 
 def create_furo(model: Any, store: Any) -> Any:

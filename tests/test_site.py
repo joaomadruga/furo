@@ -122,7 +122,7 @@ def test_page_api(cli):
     url = f"/api/stories/{s['token']}"
     assert cli.get(url).status_code == 401 and cli.get("/api/stories/nope", headers=AUTH).status_code == 404
     d = cli.get(url, headers=AUTH).json()
-    assert d["article"] and d["quiz"]["result"] is None and "correct_index" not in str(d) and len(d["others"]) == 1 and d["whatsapp"] == "55119999"
+    assert d["article"] and d["quiz"]["result"] is None and "correct_index" not in str(d) and len(d["tones"]) == 5 and d["whatsapp"] == "55119999"
 
     v = {"visit": "abcdefgh1", "active": 12, "scroll": 60}
     assert cli.post(f"{url}/visit", json=v, headers=AUTH).status_code == 204
@@ -135,9 +135,9 @@ def test_page_api(cli):
     q = next(x for x in (s["data"]["quiz"], stories.activity(db, cli.reader)[1]["data"]["quiz"]) if x)
     right = q["correct_index"]
     r = cli.post(f"{url}/quiz", json={"choice": right}, headers=AUTH).json()
-    assert r["correct"] and r["score"] == {"right": 1, "played": 1}
+    assert r["correct"] and r["streak"]["days"] == 1 and r["streak"]["today"] and r["streak"]["week"][-1] == "done"
     again = cli.post(f"{url}/quiz", json={"choice": (right + 1) % 3}, headers=AUTH).json()
-    assert again["correct"] and again["score"]["played"] == 1  # the first answer counts
+    assert again["correct"] and again["streak"]["days"] == 1  # the first answer counts
 
     assert cli.post(f"{url}/feedback", json={"value": "less"}, headers=AUTH).status_code == 204
     assert cli.get(url, headers=AUTH).json()["feedback"] == "less"
@@ -145,12 +145,14 @@ def test_page_api(cli):
     assert cli.get(url, headers=AUTH).json()["feedback"] is None
 
 
-def test_challenge_is_made_after_the_first_visit(cli):
+def test_challenge_is_made_only_when_opened(cli):
     db = cli.app.state.n.db
     url = f"/api/stories/{stories.activity(db, cli.reader)[0]['token']}"
     db.run("DELETE FROM seen")  # the fake web has only two stories
     assert not db.one("SELECT 1 FROM tasks WHERE kind='challenge'")
     cli.post(f"{url}/visit", json={"visit": "abcdefgh1", "active": 2, "scroll": 10}, headers=AUTH)
+    assert not db.one("SELECT 1 FROM tasks WHERE kind='challenge'")  # reading a story does not pay for a game
+    assert cli.get(f"{url}/challenge", headers=AUTH).json()["status"] == "making"
     wait(lambda: db.one("SELECT 1 FROM games WHERE kind='challenge'"))
     d = cli.get(f"{url}/challenge", headers=AUTH).json()
     assert d["status"] == "ready" and len(d["headlines"]) == 3 and d["result"] is None and "fake" not in str(d)

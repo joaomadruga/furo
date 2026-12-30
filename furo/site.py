@@ -1,6 +1,7 @@
 """The API behind our pages. Only the site's server calls it, with a shared secret; the browser never does."""
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
 import time
@@ -9,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import stories
+from . import stories, streak, tones
 from .db import iso, now
 from .flows import edition, signup
 
@@ -65,20 +66,21 @@ def _score(n, reader: str) -> dict:
 async def read(req: Request, s: dict = Depends(_story)):
     n, d = req.app.state.n, s["data"]
     q, played = d.get("quiz"), n.db.one("SELECT answer FROM games WHERE id=?", f"quiz-{s['id']}")
-    others = n.db.all("SELECT token,data FROM stories WHERE edition=? AND id<>? ORDER BY position", s["edition"], s["id"])
-    return {"headline": d["headline"], "summary": d["summary"], "article": d["article"], "outlet": d["outlet"], "url": d["url"], "day": s["day"],
+    picture = next((p["name"] for p in d.get("photos", []) if p["at"] == 0), d.get("image"))
+    return {"headline": d["headline"], "summary": d["summary"], "article": d["article"], "outlet": d["outlet"], "url": d["url"], "also": d.get("also", []), "day": s["day"],
             "topic": s["topic"], "feedback": s["feedback"], "language": d.get("language", "pt"), "whatsapp": "".join(c for c in n.cfg.whatsapp_number if c.isdigit()),
             # the answer leaves the server only after the reader plays
-            "quiz": q and {"before": q["before"], "after": q["after"], "options": q["options"],
-                           "result": _quiz_result(q, int(played["answer"])) if played else None},
-            "others": [{"token": o["token"], "headline": json.loads(o["data"])["headline"]} for o in others]}
+            "streak": streak.of(n.db, s["reader"]),
+            "tones": await asyncio.to_thread(tones.of_file, n.cfg.media / picture) if picture else None,
+            "photos": [{**{k: p[k] for k in ("width", "height", "alt", "credit", "at")}, "src": n.url(p["name"])} for p in d.get("photos", [])],
+            "quiz": q and {"at": q.get("at", 1), "before": q["before"], "after": q["after"], "options": q["options"],
+                           "result": _quiz_result(q, int(played["answer"])) if played else None}}
 
 
 @router.post("/visit", status_code=204)
 async def visit(v: Visit, req: Request, s: dict = Depends(_story)):
     n = req.app.state.n
     stories.record_visit(n.db, s["id"], v.visit, v.model_dump())
-    edition.request_challenge(n, s["reader"], s["edition"])
 
 
 @router.post("/quiz")
@@ -86,10 +88,10 @@ async def quiz(c: Choice, req: Request, s: dict = Depends(_story)):
     n, q, id_ = req.app.state.n, s["data"].get("quiz"), f"quiz-{s['id']}"
     if not q:
         raise HTTPException(404)
-    n.db.run("INSERT OR IGNORE INTO games(id,reader,edition,kind,data,sent,answer,correct,created) VALUES(?,?,?,?,?,?,?,?,?)", id_, s["reader"], s["edition"],
-             "quiz", "{}", iso(now()), str(c.choice), int(c.choice == q["correct_index"]), iso(now()))
+    n.db.run("INSERT OR IGNORE INTO games(id,reader,edition,kind,data,sent,answer,correct,created,answered) VALUES(?,?,?,?,?,?,?,?,?,?)", id_, s["reader"], s["edition"],
+             "quiz", "{}", iso(now()), str(c.choice), int(c.choice == q["correct_index"]), iso(now()), iso(now()))
     first = n.db.one("SELECT answer FROM games WHERE id=?", id_)  # the first answer counts
-    return {**_quiz_result(q, int(first["answer"])), "score": _score(n, s["reader"])}
+    return {**_quiz_result(q, int(first["answer"])), "streak": streak.of(n.db, s["reader"])}
 
 
 @router.post("/feedback", status_code=204)
@@ -124,7 +126,7 @@ async def answer_challenge(c: Choice, req: Request, s: dict = Depends(_story)):
     g = _challenge(n, s)
     if not g:
         raise HTTPException(404)
-    n.db.run("UPDATE games SET answer=?, correct=? WHERE id=? AND answer IS NULL", str(c.choice), int(c.choice == json.loads(g["data"])["correct_index"]), g["id"])
+    n.db.run("UPDATE games SET answer=?, correct=?, answered=? WHERE id=? AND answer IS NULL", str(c.choice), int(c.choice == json.loads(g["data"])["correct_index"]), iso(now()), g["id"])
     return _challenge_view(n, _challenge(n, s), s["reader"])
 
 
