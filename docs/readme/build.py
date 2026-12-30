@@ -155,7 +155,7 @@ class Film:
         css = """.o,.blink,.breathe,.drift{transform-box:fill-box;transform-origin:center}.breathe{transform-origin:50% 100%;animation:br 4s ease-in-out infinite}
 .blink{animation:bl 4s linear infinite}.drift{animation:dr 16s ease-in-out infinite}
 @keyframes br{50%{transform:scale(1.025,.975)}}@keyframes bl{0%,70%,77%,100%{transform:none}73.5%{transform:scaleY(.08)}}@keyframes dr{0%,100%{transform:scale(1.02)}50%{transform:scale(1.1) translate(2%,-2%)}}"""
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.W} {self.H}" role="img" aria-label="{self.alt}"><title>{self.alt}</title>'
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.W}" height="{self.H}" viewBox="0 0 {self.W} {self.H}" role="img" aria-label="{self.alt}"><title>{self.alt}</title>'
                f'<style>{css}{self.css}@media(prefers-reduced-motion:reduce){{*{{animation:none!important}}}}</style>'
                f'<clipPath id="page"><rect width="{self.W}" height="{self.H}" rx="{self.r}"/></clipPath><g clip-path="url(#page)">{self.body}</g></svg>')
         (HERE / name).write_text(svg)
