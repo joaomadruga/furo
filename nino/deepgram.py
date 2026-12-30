@@ -12,10 +12,10 @@ from . import language
 from .config import Config
 from .voice import RATE, seconds
 
-SPEED = {"en": 1.2, "pt": 1.15}  # 1.15 is the most Deepgram accepts in Portuguese
+SPEED = {"en": 1.1, "pt": 1.05}  # in Portuguese Deepgram accepts 0.85 to 1.15
 EXPRESSIVITY = 1  # -2 to 2, in beta. 2 made most voices slower when measured
-# Letters per second. Some voices take a third longer than others for the same text, even at the top SPEED: those are brought up to this pace
-PACE = {"en": 20, "pt": 20.5}
+# Letters per second. Some voices take a third longer than others for the same text: those are brought up to this pace
+PACE = {"en": 17.5, "pt": 17.5}
 MOST = 1.3  # above it the voice sounds rushed
 # part → voice. Every guest in a debate needs a voice of their own
 CAST = {

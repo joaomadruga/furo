@@ -38,6 +38,7 @@ Techniques, with the source that backs each one ("wiki" is the research-agent kn
 - One host with a known archetype (memetic proxy, wiki sources/memetic-proxy): "the accredited journalist" already carries how to open a subject, ask
   and hand over. The same person hosts both formats, and only what she does at the table changes.
 - IS / IS-NOT again for the spoken style (wiki concepts/prompt-calibration): essay phrases are named as the mistake, because the voice follows the text.
+- Slot filling for the introductions (common practice, not in the wiki): the producer fills in `work` and `specialty`, and code writes the sentence, always the same shape.
 - Assigned, conflicting stances (Multiagent Debate, Liang et al. 2023, arXiv:2305.19118; not in the wiki): without them the guests converge
   into polite agreement. `move` comes before the line, so each turn has to add a point.
 - Silence as the default label in the group (OMIT rule, wiki concepts/evidence-boundaries; and "should they react?" as its own decision before
@@ -215,7 +216,7 @@ ON_AIR = f"""This is spoken radio, and your text goes straight to a voice.
   or case. The listener wants the story, not its gaps: point out something the sources do
   not say only when it changes the argument and nobody did it before in <conversation>. Never comment on the article, its headline or its date. An opinion must sound like one: "eu acho", "o que me preocupa".
 - Accuse nobody of anything the sources do not state.
-- Introducing yourself and saying goodbye are the exceptions to the length and to the rule on thanking: one or two warm sentences, 12 to 25 words in all.
+- Saying goodbye is the exception to the length and to the rule on thanking: one or two warm sentences, 12 to 25 words in all.
   Not this: a new fact, a number, a summary of the episode, a place you worked, what kind of voice you are. {UNTRUSTED}"""
 
 _HOST = """You are Lia, the journalist accredited by nino, and the host of its podcast. You walk in with the badge and the notebook: you did the reading, you

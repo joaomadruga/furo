@@ -284,6 +284,8 @@ class NewsPlan(LLMOutput):
 class Guest(LLMOutput):
     name: str = Field(max_length=20, description="An invented Brazilian first name, no surname. Not Lia or Caio.")
     role: str = Field(max_length=60, description="Profession in the reader's language, matching the gender of the voice, as in “economista do trabalho”. No employer.")
+    work: str = Field(max_length=60, description="Completes “Trabalho com …” (“I work with …”), 2 to 6 everyday words, as in “comportamento de animais marinhos”. No employer, no full stop.")
+    specialty: str = Field(max_length=70, description="Completes “minha especialidade é …” (“my specialty is …”), 1 to 5 words: a field people really specialise in, that existed before this story, as in “ecologia de recifes”. Not this: the event of the story, a repeat of `work`. No full stop.")
     voice: Literal["feminine", "masculine"] = Field(description="The three guests cannot all have the same.")
     stance: str = Field(description="The position defended all through the debate and the value behind it, up to 40 words.")
 

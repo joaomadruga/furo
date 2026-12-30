@@ -103,7 +103,7 @@ class FakeLLM:
         if kind is S.NewsPlan:
             return S.NewsPlan(beats=["o anúncio", "como funciona", "o que vem"])
         if kind is S.DebatePlan:
-            return S.DebatePlan(tension="", questions=["a?", "b?", "c?"], guests=[S.Guest(name=x, role="especialista", voice=v, stance="s")
+            return S.DebatePlan(tension="", questions=["a?", "b?", "c?"], guests=[S.Guest(name=x, role="especialista", work="robôs", specialty="robôs de cozinha.", voice=v, stance="s")
                                 for x, v in (("Rosa", "feminine"), ("Davi", "masculine"), ("Nina", "feminine"))])
         if kind is S.Line:
             return S.Line(move="", text=f"Fala número {len(self.requests)}.")

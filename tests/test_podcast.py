@@ -65,6 +65,8 @@ async def test_debate_has_four_voices_in_turns_and_is_reused(n, drain):
     assert [x["name"] for x in lines[:12]] == ["Lia", "Rosa", "Davi", "Nina", "Lia", "Rosa", "Davi", "Nina", "Lia", "Davi", "Nina", "Rosa"]
     assert [x["name"] for x in lines[-5:]] == ["Lia", "Rosa", "Davi", "Nina", "Lia"]
     assert len({x["part"] for x in lines}) == 4 and "fictícios" in n.whatsapp.sent[2][1][0]
+    assert lines[1]["text"] == "Olá a todos, eu sou a Rosa. Trabalho com robôs, e minha especialidade é robôs de cozinha."
+    assert "eu sou o Davi" in lines[2]["text"]
     recorded = len(n.voice.said)
     await tap(n, drain, "debate")
     assert n.whatsapp.kinds() == ["audio", "link", "link"] and len(n.voice.said) == recorded
@@ -147,7 +149,7 @@ async def test_missing_model_says_what_to_do(tmp_path):
 
 def test_guests_never_need_a_third_voice_of_a_kind():
     with pytest.raises(ValueError):
-        S.DebatePlan(tension="", questions=["a", "b", "c"], guests=[S.Guest(name=x, role="r", voice="feminine", stance="s") for x in ("A", "B", "C")])
+        S.DebatePlan(tension="", questions=["a", "b", "c"], guests=[S.Guest(name=x, role="r", work="w", specialty="s", voice="feminine", stance="s") for x in ("A", "B", "C")])
 
 
 async def test_unanswered_question_leaves_with_its_block(n, drain):
