@@ -1,150 +1,86 @@
-# nino
+<p align="center">
+  <a href="https://web-wine-ten-67.vercel.app"><img src="docs/readme/banner.svg" width="100%" alt="nino. News that talks back. A personal newspaper boy on WhatsApp that lives on a Fly.io Sprite."></a>
+</p>
 
-A personal newspaper boy that lives on WhatsApp. It brings the day's news, checks what you forward, and comes back when a story has an answer. It speaks English by default and Brazilian Portuguese with one tap.
+<p align="center">
+  <b><a href="https://web-wine-ten-67.vercel.app">Meet nino</a></b> ·
+  <a href="#it-lives-on-a-sprite">The Sprite</a> ·
+  <a href="#two-keys-that-never-get-in">The connectors</a> ·
+  <a href="#run-it">Run it</a> ·
+  <a href="docs/guide.md">Full guide</a>
+</p>
 
-Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas). It runs on a Sprite and uses the Firecrawl and Pinecone connectors.
+Say what you want to follow. nino brings it every morning, checks what your family forwards, and comes back when an open question gets its answer. In English and Brazilian Portuguese, inside the app you already use.
 
-## What it does
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/edition.svg" width="100%" alt="Three story cards open one after the other, each with a photo and its source."></td>
+    <td width="50%"><img src="docs/readme/check.svg" width="100%" alt="A forwarded message says that cold water causes cancer. nino answers: False, with the source."></td>
+  </tr>
+  <tr>
+    <td><img src="docs/readme/play.svg" width="100%" alt="A headline with a hole in it. The reader taps the right word and the streak grows."></td>
+    <td><img src="docs/readme/listen.svg" width="100%" alt="A voice message plays. Two hosts tell the story, or experts debate it."></td>
+  </tr>
+</table>
 
-| You see | What happens |
+<sub>The cards are drawn by nino's own renderer. The stories are real; the conversations are examples. The podcast voices are AI, and every episode says so.</sub>
+
+## It lives on a Sprite
+
+A newspaper boy works in short bursts and has to remember everyone on the route. That is a Sprite: awake for the job, asleep after it, with the same disk every time.
+
+<img src="docs/readme/sprite.svg" width="100%" alt="The Sprite sleeps. A WhatsApp message, a cron automation or a reader on the site wakes it, nino does the job, and it sleeps again.">
+
+| The Sprite gives | nino uses it to |
 |---|---|
-| **Welcome** | One question by text, voice or topic list, then an optional game and the first edition |
-| **Today's news** | Up to three stories in a carousel, chosen for the reader. They come first from [the news](https://thenewscc.beehiiv.com/) in Portuguese or [Morning Brew](https://www.morningbrew.com/) in English; other known outlets complete the edition. The page tells the story at length, from up to three outlets, with the real photos that an agent finds relevant. Each card gives the headline and key fact, with a See more button that opens our page in one tap. The next message offers the audio |
-| **Streak** | Inside each story there is a small “Manchete furada”. Answering one a day, right or wrong, punches the day and moves the streak (`nino/streak.py`). A day without a game does not break it, and the conversation agent knows the count. It is the only streak: “Qual é a falsa?” before an edition does not move it, and answering that one brings another the next morning |
-| **Listen** | The reader picks one of two ways. “Ouvir a notícia”: two hosts tell the story. “Ouvir especialistas”: a moderator and three invented specialists debate it. Made only after the tap, up to 15 minutes |
-| **The page** | The whole story with its source, a “Manchete furada” about it, a floating like / dislike, and a background that takes its tones from the photo (`nino/tones.py`) |
-| **Qual é a falsa?** (which one is fake?) | A carousel with three headlines, two true and one false. The false one is a debunked rumor or a company that does not exist |
-| **Manchete furada** (headline with a hole) | A real headline with a hole in it and three buttons |
-| **Forward it, nino checks it** | Text, a screenshot or audio becomes a sourced verdict: true, false, missing context or unconfirmed. Unconfirmed claims are checked again for about a week, and nino returns when it knows |
-| **Groups** | nino invites readers who share an interest to a WhatsApp group, opens the subject and then moderates: quiet by default, it checks disputed facts and closes with a summary |
-| **Conversation** | It answers questions about the news and remembers what you like |
+| **Wake on request** | Answer WhatsApp and serve the story pages, with no server left running |
+| **Automations** | Wake up for the morning edition and for [open fact-checks](nino/flows/fact_check.py) |
+| **A disk that stays** | Keep each reader's memory, the queue and the voices. Jobs cut by a restart [run again](nino/db.py) |
+| **`keep-awake`** | Finish long jobs: [up to 45 minutes](nino/flows/core.py) for a podcast |
+| **A whole Linux computer** | Draw every card in [Chromium](nino/render/engine.py) and record podcasts [on the CPU](nino/voice.py), with no GPU or voice API |
+| **Services** | Run the agent and the [WhatsApp groups bridge](bridge/README.md) side by side, restarted if they fall |
 
-Games are occasional: the reader asks for one, or accepts the invitation that comes with every third edition.
+One [script](deploy/sprite.sh) sets it all up. After that, every push to `main` that changes the agent is [tested and deployed](.github/workflows/deploy.yml).
 
-Readers can write `Português` or `English` to change the language at any time.
+## Two keys that never get in
 
-## How it works
+nino reads web pages and forwarded messages from strangers all day, which is where prompt injection comes from. The Firecrawl and Pinecone keys stay out of its reach.
 
-```text
-WhatsApp ⇄ Kapso ⇄ server ─→ queue (SQLite)
-                                │
-     edition, fixed order:  Reporter → Writer → Checker → artwork → send
-     fact-check:   triage → Reporter → Checker → artwork → send
-     podcast:      Producer → speakers in turns ⇄ Checker → voices → send
-     conversation:          nino (deepagents) → Archivist
-```
+<img src="docs/readme/connectors.svg" width="100%" alt="nino calls Firecrawl and Pinecone through Sprites connectors. The key is added outside the Sprite, so a page that asks for it gets nothing.">
 
-| Agent | Role | File |
-|---|---|---|
-| nino | Talks and calls the others | `nino/agents/nino.py` |
-| Host | Welcomes a new reader and learns what they want | `nino/agents/host.py` |
-| Reporter | Searches, reads and notes facts with literal quotes | `nino/agents/reporter.py` |
-| Checker | Sees only the claim and the source, and gives the verdict | `nino/agents/checker.py` |
-| Writer | Writes the news and the games, looks at the photos, and draws for the stories without one | `nino/agents/writer.py` |
-| Podcaster | Plans the episode, then plays each host, moderator and specialist as a separate agent | `nino/agents/podcaster.py` |
-| Mediator | Moderates a group and decides when to stay silent | `nino/agents/mediator.py` |
-| Archivist | Decides what is worth remembering | `nino/agents/archivist.py` |
+- **Firecrawl** finds the news and reads each page, for editions and fact-checks.
+- **Pinecone** finds readers with a shared interest, so nino can invite them to a group. It gets interests, never a phone number or a message.
 
-All prompts are in `nino/agents/prompts.py`.
+nino [finds its connectors by itself](nino/config.py) with `sprite-env connectors find`. The same code runs on a laptop with ordinary keys.
 
-**Against making things up.** Code looks for each of the Reporter's quotes in the page and drops the ones it cannot find. The Checker rejects what the source does not support. An image can only show words that were already approved.
+## It does not make things up
 
-**The images.** Every picture uses one of the designs in `nino/render/ready_made.py`, opened without network or JavaScript and measured: size, contrast, cuts and overlaps. News covers and the answer of the headline game show the photo of the story's own page (in an issue of the news, the picture inside that story), and the Writer looks at it first. Without a photo, the Writer proposes three objects and draws them in SVG. Code cleans and measures each one, a second look says what a stranger would see in it, and the best is used. When none is good, Peek takes the place. Heavy news without a photo has only words. `STORY_PHOTOS=false` turns the photos off.
+<img src="docs/readme/agents.svg" width="100%" alt="The Reporter brings quotes, code drops the ones that are not in the page, the Writer writes, and the Checker compares the result with the source.">
 
-**The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU, with a cast for each language. Every episode says that the voices are AI. A recording is reused when another reader asks for the same story.
+Eight agents, each with one job: **nino** talks, the **Host** welcomes, the **Reporter** reads, the **Writer** writes and draws, the **Checker** doubts, the **Podcaster** plays every voice, the **Mediator** looks after groups, and the **Archivist** decides what to remember. No source, no verdict: that rule is [in code](nino/agents/checker.py), not in a prompt.
 
-**The welcome.** The Host extracts interests from the introduction. Readers can skip the game or wait 60 seconds for the edition. Two hours later, nino asks about a story they opened. It offers fact-checking 23 hours after the last reply if they have not already used it. The pictures are ready-made; after editing `nino/render/onboarding.py`, run `uv run nino render-onboarding`.
+## Run it
 
-**The groups.** `nino/community.py` finds the readers: one embedding per interest (OpenAI), kept and searched in Pinecone, which never gets a phone or a message. `nino match-groups` shows who would be brought together. The Mediator suggests one move after each pause, and `nino/flows/group.py` limits how often nino may speak. Groups use a second number and an unofficial connection, with the risks described in [bridge/README.md](bridge/README.md).
-
-**The language.** `readers.language` is one setting per reader: `pt` by default for Brazilian numbers and `en` elsewhere. The first message has a button to change it, and the reader can also ask in the conversation. `nino/language.py` applies it to each task: `prompt()` adds the output language to the end of every agent's system prompt, and `tr(english, portuguese)` picks our own texts, the pictures, the voices, the templates and the country of the news search. The page follows the language of the story (`web/lib/texts.ts`).
-
-**The memory.** The agent sees files under `/memories`, stored in SQLite and separated by reader. The profile and the index stay in context; it opens the rest when needed. Only the Archivist's notes are saved.
-
-**The page and what it learns.** `web/` is a Next.js site. It has no database: its server calls the Python API in `nino/site.py` with a shared secret. The page measures reading (active time, scroll, finished, games, source) and sends running totals. `nino/interest.py` turns that into a level per subject, by code: more, keep, less or avoid. An explicit request always wins, a level needs at least three stories, and opening nothing in a day counts as nothing. The Reporter uses the levels to choose stories. The agent sees them in `/memories/interests.md`, and every story the reader received is a file in `/memories/stories/` that it can open or grep.
-
-**The model.** Every written role uses `gpt-6-luna`, directly at OpenAI. The model and the reasoning effort of each role can be changed in `.env`.
-
-## Run it locally
-
-You need [uv](https://docs.astral.sh/uv/).
+**On your laptop**, talking to nino in the terminal. You need [uv](https://docs.astral.sh/uv/), an OpenAI key and a Firecrawl key.
 
 ```bash
-uv sync
-uv run playwright install chromium
-uv run nino get-voice     # the podcast voices, 350 MB
-cp .env.example .env      # fill in OPENAI_API_KEY and FIRECRAWL_API_KEY
-uv run nino doctor
-uv run nino simulate      # talk in the terminal, without WhatsApp
-uv run pytest
+uv sync && uv run playwright install chromium
+cp .env.example .env     # OPENAI_API_KEY and FIRECRAWL_API_KEY
+uv run nino simulate
 ```
 
-In the simulator, a number taps the matching button and `fwd: text` forwards a message.
-
-## Connect WhatsApp
-
-1. Create an account at [Kapso](https://kapso.ai) and connect your own number. A number that is also in the WhatsApp Business app (coexistence) can do both jobs: Kapso for the private chats and the [bridge](bridge/README.md) for the groups. Connecting it to Kapso unlinks every device, so link the bridge after that.
-2. Fill in `KAPSO_API_KEY` and `KAPSO_PHONE_NUMBER_ID`.
-3. Create `KAPSO_WEBHOOK_SECRET` and `TICK_SECRET`, each with `openssl rand -hex 32`.
-4. List only your own phones in `ALLOWED_READERS`. Without it, anyone who writes spends your credits.
-5. Deploy to the Sprite, as below.
-6. Register the webhook with the command the script prints.
-7. Say "oi" on WhatsApp.
-
-To test the carousel alone, run `nino test-carousel 5583999990000` on the server behind `PUBLIC_URL`.
-
-## Deploy to a Sprite
-
-You need `fly` installed (`brew install flyctl`) and logged in (`fly auth login`).
-
-1. Run `deploy/sprite.sh YOUR_ORG nino`. It creates the Sprite, installs nino, sets `PUBLIC_URL` to the Sprite's URL and starts the server. Run it again to update: the data stays.
-2. In the Fly.io dashboard, under **Connectors**, connect **Firecrawl** and allow it for this Sprite. Do the same with **Pinecone** for the groups. The script never sends `FIRECRAWL_API_KEY` or `PINECONE_API_KEY`: the connectors keep the keys off the machine. Then run the script again; `ok firecrawl` means it works.
-3. Register the webhook with the command the script prints.
-
-**Automatic deploys.** `.github/workflows/deploy.yml` runs the tests and deploys on every push to `main` that changes the server. It needs one GitHub secret, `SPRITE_TOKEN`. The other keys never go to GitHub: they stay in the Sprite's `.env`. After changing your local `.env`, run the script yourself.
-
-**Alarm clock.** A Sprite sleeps when idle. The script creates a Fly automation, `tick`, that wakes it every 15 minutes for editions, open fact-checks and onboarding follow-ups. The 23-hour message needs to run before the WhatsApp service window closes.
-
-## Costs
-
-Every call to OpenAI writes a log line with the model that answered, the tokens and the cost, and a row in the database. If the model that answered is not the one asked for, the log says `WRONG MODEL`.
+**On a Sprite**, with your settings in `.env`:
 
 ```bash
-uv run nino costs --days 7                                                              # this machine
-fly sprites exec -o YOUR_ORG -s nino -- sh -c 'cd ~/furo && .venv/bin/nino costs'       # the Sprite
+fly auth login
+deploy/sprite.sh YOUR_ORG nino
 ```
 
-It adds up by day, model, step and task, with the average cost of one edition. The prices are in `nino/costs.py`; the bill is on OpenAI's dashboard. Only numbers are kept, never the conversations.
+Then connect Firecrawl and Pinecone under **Connectors** in the Fly.io dashboard and run the script again. WhatsApp, templates, costs and the site are in the [full guide](docs/guide.md).
 
-## The site
+---
 
-```bash
-cd web && npm install
-cp .env.example .env.local   # NINO_API_URL, SITE_SECRET and WHATSAPP_NUMBER
-npm run dev
-```
-
-On Vercel, set the root directory to `web` and fill in `NINO_API_URL` (the Sprite's URL), `SITE_SECRET` and `WHATSAPP_NUMBER`. The landing page is `/` (see below). With `TEMPLATE_WELCOME` (see Templates), it also offers that nino writes first. Then set `SITE_URL`, the same `SITE_SECRET` and `WHATSAPP_NUMBER` in the server's `.env` and deploy it again.
-
-**The landing page.** It is in English at `/` and in Portuguese at `/pt`, and a button changes the words in place. The texts, the three stories and their photo credits are in `web/lib/landing.ts`. Each reader starts in the language they used on the site. People leave their number and say aloud what they want to follow. `nino/transcribe.py` turns the voice note into text with the models in `TRANSCRIBE_MODELS`, in order: `whisper-1` closes on 26 February 2027, and `gpt-transcribe` then answers in its place. The audio is not kept. `nino/leads.py` keeps the text for 30 days at most. The button opens WhatsApp with a message that carries a hidden code, made of characters with no width, because WhatsApp only passes on the text of a link. When that message arrives, the code finds the text, even if the number is not the one typed on the site. If the code is lost, the number is used. nino then skips the first questions, and the Host reads what was said on the site as part of the conversation.
-
-Opening a link does not reopen WhatsApp's 24-hour window. That is why the edition ends with a question answered in one tap.
-
-## Templates
-
-After 24 hours of silence, Meta only lets nino start a conversation with an approved template, which requires your own number. Without one, nino holds the edition and delivers it when you write.
-
-```bash
-uv run nino create-templates                  # creates nino_followup, nino_news_url and nino_welcome
-uv run nino create-templates --handle "4::…"  # also creates nino_spot_the_fake, the carousel
-```
-
-`--handle` is the sample image, obtained from [Meta's upload API](https://developers.facebook.com/docs/graph-api/guides/upload). You can also create `nino_spot_the_fake` in the dashboard: marketing category, a body without variables, and three cards, each with an image and one quick-reply button.
-
-Set `SITE_URL` to the public HTTPS site before creating `nino_news_url`. Its URL button appends the story token to `SITE_URL/n/`.
-Once approved, fill in `TEMPLATE_FOLLOWUP`, `TEMPLATE_NEWS_URL`, `TEMPLATE_WELCOME` and `TEMPLATE_FAKE`.
-If the news template is unavailable, editions outside the messaging window wait for the reader to write back.
-
-## Look
-
-Ink words over five soft lights. The standard is in [`design.md`](design.md) and [`nino-brand-book.html`](nino-brand-book.html), with sample images in [`examples/`](examples). Fonts are under the SIL Open Font License, in `nino/render/assets/`.
+<p align="center">
+  Made by João and Gervásio for <a href="https://fly.io/hackmas/">Hack-mas 2026</a>.<br>
+  <sub>Photos: Paola Ayotte/NOAA · NASA · <a href="https://commons.wikimedia.org/wiki/File:Len%C3%A7%C3%B3is_Maranhenses_2018_(cropped).jpg">Julius Dadalti</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, cropped</sub>
+</p>
