@@ -357,15 +357,10 @@ async def make(n: "Core", reader: dict, day: str) -> None:
         await present(n, reader, row["id"])
 
 
-def _streak(n: "Core", reader: str, day: str) -> int:
-    days = {row["day"] for row in n.db.all(
-        "SELECT e.day FROM games g JOIN editions e ON e.id=g.edition "
-        "WHERE g.reader=? AND g.kind='fake' AND g.correct IS NOT NULL", reader)}
-    count = 0
-    while day in days:
-        count += 1
-        day = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
-    return count
+def _played(n: "Core", reader: str, day: str) -> bool:
+    """Whether they answered the game that came before that day's edition. It is not a streak: the only one is in furo/streak.py."""
+    return bool(n.db.one("SELECT 1 FROM games g JOIN editions e ON e.id=g.edition WHERE g.reader=? AND e.day=? AND g.kind='fake' AND g.answer IS NOT NULL",
+                         reader, day))
 
 
 async def present(n: "Core", reader: dict, edition: str) -> None:
@@ -379,7 +374,7 @@ async def present(n: "Core", reader: dict, edition: str) -> None:
         return await send_news(n, reader, edition)
     first = n.db.one("SELECT 1 FROM onboarding WHERE reader=? AND step='preparing'", reader["id"])
     yesterday = (date.fromisoformat(n.today()) - timedelta(days=1)).isoformat()
-    if not first and not _streak(n, reader["id"], yesterday):
+    if not first and not _played(n, reader["id"], yesterday):
         return await send_news(n, reader, edition)
     game = n.db.one("SELECT id,sent,answer FROM games WHERE edition=? AND kind='fake'", edition)
     if game and game["sent"]:
@@ -571,7 +566,7 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
         return await n.tell(reader, tr("I cannot find that game anymore. Ask for another anytime.", "Não achei mais esse jogo. Peça outro quando quiser."))
     daily = j["kind"] == "fake" and j["edition"]
     if daily:
-        issue = n.db.one("SELECT day,status FROM editions WHERE id=?", j["edition"])
+        issue = n.db.one("SELECT status FROM editions WHERE id=?", j["edition"])
         if not issue or issue["status"] == "sent" or not j["sent"]:
             return
     if j["answer"] is not None:
@@ -598,8 +593,5 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
     # counts only once sent: if sending fails, the task repeats and the answer is not lost
     n.db.run("UPDATE games SET answer=?, correct=?, answered=? WHERE id=? AND answer IS NULL", str(e), int(correct), iso(now()), id_)
     if daily:
-        streak = _streak(n, reader["id"], issue["day"])
-        days = tr("day" if streak == 1 else "days", "dia" if streak == 1 else "dias")
-        await n.tell(reader, tr(f"haha, another game tomorrow morning! 🔥 {streak} {days} in a row",
-                                f"hahaha, amanhã cedo eu volto com outro jogo! 🔥 streak de {streak} {days}"))
+        await n.tell(reader, tr("haha, another game tomorrow morning!", "hahaha, amanhã cedo eu volto com outro jogo!"))
         await send_news(n, reader, j["edition"])

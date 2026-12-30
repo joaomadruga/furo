@@ -8,7 +8,7 @@ from test_flows import reader, says
 
 from nino import language
 from nino import schemas as S
-from nino import stories
+from nino import stories, streak
 from nino.db import iso, now
 from nino.render import onboarding as art
 from nino.render.photo import usable
@@ -65,7 +65,8 @@ async def test_typed_answer_and_double_tap(n, drain):
     says(n, "de novo", "button", button=f"game:{game['id']}:{choice}")
     await drain(n)
     assert n.db.score(reader(n)["id"]) == (1, 1)
-    assert "streak de 1 dia" in str(n.whatsapp.sent)
+    assert "amanhã cedo" in str(n.whatsapp.sent) and "streak" not in str(n.whatsapp.sent)
+    assert streak.of(n.db, reader(n)["id"])["days"] == 0  # only the Manchete furada moves the streak
     assert "aosfatos.org" in str(n.whatsapp.sent)
     assert n.whatsapp.kinds().count("carousel") == 2
     assert n.db.one("SELECT status FROM editions")["status"] == "sent"
@@ -82,7 +83,7 @@ async def test_game_expires_and_late_tap_cannot_resend(n, drain):
     assert n.db.one("SELECT status FROM editions")["status"] == "sent"
 
 
-async def test_next_morning_game_and_streak(n, drain, monkeypatch):
+async def test_playing_brings_another_game_the_next_morning(n, drain, monkeypatch):
     await first_game(n, drain)
     says(n, "a")
     await drain(n)
@@ -93,7 +94,7 @@ async def test_next_morning_game_and_streak(n, drain, monkeypatch):
     await drain(n)
     says(n, "b")
     await drain(n)
-    assert "streak de 2 dias" in str(n.whatsapp.sent)
+    assert str(n.whatsapp.sent).count("amanhã cedo") == 2
     assert len(n.db.all("SELECT 1 FROM editions WHERE status='sent'")) == 2
 
 
