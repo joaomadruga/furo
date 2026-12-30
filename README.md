@@ -12,6 +12,8 @@
 
 Say what you want to follow. nino brings it every morning, checks what your family forwards, and comes back when an open question gets its answer. In English and Brazilian Portuguese, inside the app you already use.
 
+**Built for Fly.io's Hack-mas on a Sprite, with three Sprites connectors: Deepgram, Firecrawl and Pinecone.** [What each one does](#three-keys-that-never-get-in).
+
 <p align="center">
   <img src="docs/readme/edition.svg" width="49%" alt="Three story cards open one after the other, each with a photo and its source.">
   <img src="docs/readme/check.svg" width="49%" alt="A forwarded message says that cold water causes cancer. nino answers: False, with the source.">
@@ -19,7 +21,7 @@ Say what you want to follow. nino brings it every morning, checks what your fami
   <img src="docs/readme/listen.svg" width="49%" alt="A voice message plays. Two hosts tell the story, or experts debate it.">
 </p>
 
-<sub>The cards are drawn by nino's own renderer. The stories are real; the conversations are examples. The podcast voices are AI, and every episode says so.</sub>
+<sub>The cards are drawn by nino's own renderer. The stories are real; the conversations are examples. The podcast voices are AI, and the message with every episode says so.</sub>
 
 ## It lives on a Sprite
 
@@ -42,11 +44,15 @@ One [script](deploy/sprite.sh) sets it all up. After that, every push to `main` 
 
 nino reads web pages and forwarded messages from strangers all day, which is where prompt injection comes from. The Firecrawl, Pinecone and Deepgram keys stay out of its reach.
 
-<img src="docs/readme/connectors.svg" width="100%" alt="nino calls Firecrawl and Pinecone through Sprites connectors. The key is added outside the Sprite, so a page that asks for it gets nothing.">
+<img src="docs/readme/connectors.svg" width="100%" alt="nino calls Firecrawl, Pinecone and Deepgram through Sprites connectors. The key is added outside the Sprite, so a page that asks for it gets nothing.">
 
-- **Firecrawl** finds the news and reads each page, for editions and fact-checks.
-- **Pinecone** finds readers with a shared interest, so nino can invite them to a group. It gets interests, never a phone number or a message.
-- **Deepgram** turns voice notes into text and [speaks the podcasts](nino/deepgram.py). `SPEECH_PROVIDER=original` goes back to Whisper and Kokoro, which runs on the CPU.
+| Connector | What nino does with it | Code |
+|---|---|---|
+| **Deepgram** | **Hears and speaks.** Nova-3 turns the voice notes from the site into text. Flux TTS gives every person in the podcast a voice, in English and Brazilian Portuguese | [`deepgram.py`](nino/deepgram.py) |
+| **Firecrawl** | **Reads.** Finds the news and reads each page, for editions and fact-checks | [`news.py`](nino/news.py) |
+| **Pinecone** | **Introduces people.** Finds readers with a shared interest, so nino can invite them to a group. It gets interests, never a phone number or a message | [`community.py`](nino/community.py) |
+
+Deepgram is the default for all speech. `SPEECH_PROVIDER=original` goes back to Whisper and to Kokoro, which runs on the Sprite's CPU.
 
 nino [finds its connectors by itself](nino/config.py) with `sprite-env connectors find`. The same code runs on a laptop with ordinary keys.
 

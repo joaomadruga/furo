@@ -43,7 +43,7 @@ WhatsApp ⇄ Kapso ⇄ server ─→ queue (SQLite)
 | Reporter | Searches, reads and notes facts with literal quotes | `nino/agents/reporter.py` |
 | Checker | Sees only the claim and the source, and gives the verdict | `nino/agents/checker.py` |
 | Writer | Writes the news and the games, looks at the photos, and draws for the stories without one | `nino/agents/writer.py` |
-| Podcaster | Plans the episode, then plays each host, moderator and specialist as a separate agent | `nino/agents/podcaster.py` |
+| Podcaster | Plans the episode, then plays the host, the commentator and each specialist as a separate agent | `nino/agents/podcaster.py` |
 | Mediator | Moderates a group and decides when to stay silent | `nino/agents/mediator.py` |
 | Archivist | Decides what is worth remembering | `nino/agents/archivist.py` |
 
@@ -53,7 +53,7 @@ All prompts are in `nino/agents/prompts.py`.
 
 **The images.** Every picture uses one of the designs in `nino/render/ready_made.py`, opened without network or JavaScript and measured: size, contrast, cuts and overlaps. News covers and the answer of the headline game show the photo of the story's own page (in an issue of the news, the picture inside that story), and the Writer looks at it first. Without a photo, the Writer proposes three objects and draws them in SVG. Code cleans and measures each one, a second look says what a stranger would see in it, and the best is used. When none is good, Peek takes the place. Heavy news without a photo has only words. `STORY_PHOTOS=false` turns the photos off.
 
-**The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/deepgram.py` records it with Deepgram's Flux TTS, with a cast for each language. With `SPEECH_PROVIDER=original`, `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU. Every episode says that the voices are AI. A recording is reused when another reader asks for the same story.
+**The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/deepgram.py` records it with Deepgram's Flux TTS, with a cast for each language. With `SPEECH_PROVIDER=original`, `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU. Lia, the journalist accredited by nino, hosts every episode and brings the topics. Everybody introduces themselves and says goodbye. The message that goes with the audio says that the voices are AI and that the specialists are fictional. A recording is reused when another reader asks for the same story.
 
 **The welcome.** The Host extracts interests from the introduction. Readers can skip the game or wait 60 seconds for the edition. Two hours later, nino asks about a story they opened. It offers fact-checking 23 hours after the last reply if they have not already used it. The pictures are ready-made; after editing `nino/render/onboarding.py`, run `uv run nino render-onboarding`.
 

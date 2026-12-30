@@ -19,13 +19,16 @@ async def tap(n, drain, format_, i=0):
     return s
 
 
-async def test_nothing_is_made_before_the_tap_and_news_is_two_hosts(n, drain):
+async def test_nothing_is_made_before_the_tap_and_news_is_a_host_and_a_commentator(n, drain):
     await onboard(n, drain)
     assert not n.voice.said and not any(q[1] in ("NewsPlan", "DebatePlan") for q in n.llm.requests)
     s = await tap(n, drain, "news")
     assert n.whatsapp.kinds() == ["text", "audio", "link"]
     assert {v for v, _ in n.voice.said} == {"lia", "caio"}
-    assert "inteligência artificial" in n.voice.said[0][1] and "inteligência artificial" in n.whatsapp.sent[2][1][0]
+    parts, texts = zip(*n.voice.said)
+    assert parts == ("lia", "caio", *["lia", "caio"] * 3, "caio", "lia")  # hello, three topics brought by the host, goodbye
+    assert "jornalista credenciada pelo nino" in texts[0] and "jornalista credenciada pelo nino" in texts[-1]
+    assert not any("inteligência artificial" in t for t in texts) and "inteligência artificial" in n.whatsapp.sent[2][1][0]
     file = n.cfg.media / n.whatsapp.sent[1][1][0].rsplit("/", 1)[1]
     assert file.suffix == ".mp3" and file.stat().st_size > 1000
     heard = next(x for x in stories.activity(n.db, reader(n)["id"]) if x["id"] == s["id"])
@@ -59,8 +62,9 @@ async def test_debate_has_four_voices_in_turns_and_is_reused(n, drain):
     await onboard(n, drain)
     await tap(n, drain, "debate")
     lines = json.loads(n.db.one("SELECT data FROM podcasts")["data"])["lines"]
-    assert [x["name"] for x in lines[1:9]] == ["Lia", "Rosa", "Davi", "Nina", "Lia", "Davi", "Nina", "Rosa"]
-    assert len({x["part"] for x in lines}) == 4 and "fictícios" in lines[0]["text"]
+    assert [x["name"] for x in lines[:12]] == ["Lia", "Rosa", "Davi", "Nina", "Lia", "Rosa", "Davi", "Nina", "Lia", "Davi", "Nina", "Rosa"]
+    assert [x["name"] for x in lines[-5:]] == ["Lia", "Rosa", "Davi", "Nina", "Lia"]
+    assert len({x["part"] for x in lines}) == 4 and "fictícios" in n.whatsapp.sent[2][1][0]
     recorded = len(n.voice.said)
     await tap(n, drain, "debate")
     assert n.whatsapp.kinds() == ["audio", "link", "link"] and len(n.voice.said) == recorded
@@ -152,4 +156,4 @@ async def test_unanswered_question_leaves_with_its_block(n, drain):
     n.llm.overrides[S.SpeechCheck] = lambda u: S.SpeechCheck(reason="", unsupported=["x"] if "Rosa.</claim>" in u else [])
     await tap(n, drain, "debate")
     names = [x["name"] for x in json.loads(n.db.one("SELECT data FROM podcasts")["data"])["lines"]]
-    assert names == ["Lia", "Lia", "Davi", "Nina", "Lia", "Nina", "Davi", "Lia", "Lia"]
+    assert names == ["Lia", "Rosa", "Davi", "Nina", "Lia", "Davi", "Nina", "Lia", "Nina", "Davi", "Lia", "Rosa", "Davi", "Nina", "Lia"]

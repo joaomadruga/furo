@@ -9,6 +9,7 @@ from . import language
 from .config import Config
 from .voice import RATE
 
+SPEED = 1.1  # a little faster than normal. In Portuguese Deepgram accepts 0.85 to 1.15
 # part → voice. Every guest in a debate needs a voice of their own
 CAST = {
     "en": {"lia": "flux-sienna-en", "caio": "flux-jordan-en", "feminine-0": "flux-florence-en", "feminine-1": "flux-jess-en",
@@ -39,7 +40,7 @@ class DeepgramVoice:
 
     async def say(self, text: str, part: str) -> bytes:
         base, headers = self.cfg.service("deepgram")
-        r = await self.http.post(f"{base}/v2/speak", params={"model": CAST[language.current()][part], "encoding": "linear16", "sample_rate": RATE, "container": "wav"},
+        r = await self.http.post(f"{base}/v2/speak", params={"model": CAST[language.current()][part], "encoding": "linear16", "sample_rate": RATE, "container": "wav", "speed": SPEED},
                                  headers=headers, json={"text": text}, timeout=120)
         r.raise_for_status()
         if not (pcm := _samples(r.content)):

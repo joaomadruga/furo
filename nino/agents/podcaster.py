@@ -17,9 +17,10 @@ class Speaker:
     persona: str
 
 
-LIA = Speaker("Lia", "lia", prompts.HOST_LIA)
-CAIO = Speaker("Caio", "caio", prompts.HOST_CAIO)
-MODERATOR = Speaker("Lia", "lia", prompts.MODERATOR)
+# Lia hosts every episode: she brings the topics. With Caio she tells the news; at the debate she asks the guests.
+HOST = Speaker("Lia", "lia", prompts.HOST_NEWS)
+CAIO = Speaker("Caio", "caio", prompts.COMMENTATOR)
+MODERATOR = Speaker("Lia", "lia", prompts.HOST_DEBATE)
 
 
 def guests(plan: DebatePlan) -> list[Speaker]:

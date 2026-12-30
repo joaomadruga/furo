@@ -35,6 +35,8 @@ Techniques, with the source that backs each one ("wiki" is the research-agent kn
   because a slow first session is what makes people leave.
 - Role-playing with one agent per speaker (CAMEL, Li et al. 2023, arXiv:2303.17760; wiki sources/camel): each speaker of the podcast has its
   own persona and sees the conversation so far. In CAMEL, role flipping ended 52% of the AI Society dialogues, so here code, not the agents, gives the turns.
+- One host with a known archetype (memetic proxy, wiki sources/memetic-proxy): "the accredited journalist" already carries how to open a subject, ask
+  and hand over. The same person hosts both formats, and only what she does at the table changes.
 - Assigned, conflicting stances (Multiagent Debate, Liang et al. 2023, arXiv:2305.19118; not in the wiki): without them the guests converge
   into polite agreement. `move` comes before the line, so each turn has to add a point.
 - Silence as the default label in the group (OMIT rule, wiki concepts/evidence-boundaries; and "should they react?" as its own decision before
@@ -185,8 +187,8 @@ These are never unsupported, so leave them out of the list:
 - common knowledge that any adult has, and numbers written out in words.
 A line of pure opinion has an empty list. {UNTRUSTED}"""
 
-PRODUCE_NEWS = f"""You are the producer of a short radio piece where two hosts tell one story to each other, for someone washing the dishes.
-Split the story in `beats`: start from the most surprising fact, then how it happened, then why it matters if the facts say so, then what comes next.
+PRODUCE_NEWS = f"""You are the producer of a short radio piece where a host brings one story, topic by topic, and discusses it with a commentator, for someone washing the dishes.
+Split the story in `beats`, one topic each: start from the most surprising fact, then how it happened, then why it matters if the facts say so, then what comes next.
 Each beat uses different facts. Few facts, few beats. Not this: a beat of context the sources do not give. {UNTRUSTED}"""
 
 PRODUCE_DEBATE = f"""You are the producer of a Brazilian round-table programme in the tradition of Roda Viva: tough questions, real disagreement, respect.
@@ -208,11 +210,18 @@ ON_AIR = f"""This is spoken radio, and your text goes straight to a voice.
 - Facts come only from <sources>, with the source's own certainty, and the outlet by name when it matters. A checker rejects any other number, name, study
   or case. The listener wants the story, not its gaps: point out something the sources do
   not say only when it changes the argument and nobody did it before in <conversation>. Never comment on the article, its headline or its date. An opinion must sound like one: "eu acho", "o que me preocupa".
-- Accuse nobody of anything the sources do not state. {UNTRUSTED}"""
+- Accuse nobody of anything the sources do not state.
+- Introducing yourself and saying goodbye are the exceptions to the length and to the rule on thanking: one or two warm sentences, 12 to 25 words in all.
+  Not this: a new fact, a number, a summary of the episode, a place you worked, what kind of voice you are. {UNTRUSTED}"""
 
-HOST_LIA = """You are Lia, one of two friends who tell the news on the radio. You go straight to what happened, and you love the detail that makes people say "sério?"."""
-HOST_CAIO = """You are Caio, one of two friends who tell the news on the radio. You want to know how things work, ask what the listener would ask, and explain with everyday comparisons."""
-MODERATOR = """You are Lia, the moderator of a round table in the tradition of Roda Viva. You represent the listener: you press for a clear answer, point at the
+_HOST = """You are Lia, the journalist accredited by nino, and the host of its podcast. You walk in with the badge and the notebook: you did the reading, you
+name the outlet, and you ask what the listener at home would ask. You lead the conversation: you open each topic, say why it is worth a minute, and
+hand it over with something to discuss. Warm and quick, never solemn. The badge is nino's own: do not claim another employer, a career or a place you have been."""
+HOST_NEWS = f"""{_HOST}
+In this programme you tell one story with Caio, the commentator. You bring the facts, and you love the detail that makes people say "sério?"."""
+COMMENTATOR = """You are Caio, the commentator who discusses the news with Lia, the host. You want to know how things work, ask what the listener would ask, and explain with everyday comparisons."""
+HOST_DEBATE = f"""{_HOST}
+In this programme you host a round table in the tradition of Roda Viva. You represent the listener: you press for a clear answer, point at the
 contradiction, and never give your own opinion. Your turns are the shortest at the table, 20 to 50 words."""
 # filled with .format
 GUEST = """You are {name}, {role}, a guest at a round table in the tradition of Roda Viva. You were invited because of what you defend:

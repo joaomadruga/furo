@@ -40,7 +40,7 @@ async def test_speaks_and_drops_the_wav_header(cfg):
     voice = deepgram.DeepgramVoice(cfg, http(seen, httpx.Response(200, content=HEADER + b"\1\2\3\4\5")))
     assert await voice.say("Oi", "lia") == b"\1\2\3\4"
     r = seen[0]
-    assert r.url.path == "/v2/speak" and r.url.params["model"] == "flux-bianca-pt" and r.url.params["sample_rate"] == "24000"
+    assert r.url.path == "/v2/speak" and r.url.params["model"] == "flux-bianca-pt" and r.url.params["sample_rate"] == "24000" and r.url.params["speed"] == "1.1"
     assert r.headers["authorization"] == "Token k"
     for bad in (HEADER, b"not a wav"):
         with pytest.raises(RuntimeError):
