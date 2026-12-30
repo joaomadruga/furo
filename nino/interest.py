@@ -110,6 +110,11 @@ def briefing(interests: list[Interest]) -> str:
     return "\n".join(f"- {LABEL[k]}: {', '.join(v)}" for k, v in groups.items() if v)
 
 
+def asked(interests: list[Interest]) -> list[str]:
+    """The subjects to look for, those they named themselves first."""
+    return [i.name for i in sorted((i for i in interests if i.level == "more"), key=lambda i: not i.explicit)][:8]
+
+
 def avoided(interests: list[Interest]) -> set[str]:
     return {slug(i.name) for i in interests if i.level == "avoid"}
 

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from ..language import tr
 from ..llm import LLM
 from ..news import HOUSE_NAMES, KNOWN_OUTLETS, Hit, News, from_house, house, known, outlet, quote_exists
-from ..schemas import Selection, Source, Reading, SearchPlan
+from ..schemas import NewsSelection, Selection, Source, Reading, SearchPlan
 from . import prompts
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,21 @@ def _age(happened: str, today: date) -> timedelta | None:
         except ValueError:
             pass
     return None
+
+
+def _asked(subjects: list[str]) -> str:
+    return "<asked>\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(subjects)) + "\n</asked>\n" if subjects else ""
+
+
+def _in_turns(chosen: list[tuple[Source, int]]) -> list[Source]:
+    """One story of each asked subject before the second of any, so that no subject takes the whole edition."""
+    turn: dict[int, int] = {}
+    order = []
+    for f, k in chosen:
+        if k >= 0:
+            order.append((turn.get(k, 0), f))
+            turn[k] = turn.get(k, 0) + 1
+    return [f for _, f in sorted(order, key=lambda x: x[0])]
 
 
 class Reporter:
@@ -65,36 +80,58 @@ class Reporter:
                     unique.setdefault(a.url, a)
         return list(unique.values())
 
-    async def of_the_day(self, profile: str, seen: set[str], n: int = 4, today: date | None = None) -> list[Source]:
-        """The stories of the edition. Search engines call an old page new when it changes, so code checks when the event happened."""
+    async def of_the_day(self, profile: str, seen: set[str], n: int = 4, today: date | None = None, asked: list[str] = [], explore: bool = False) -> list[Source]:
+        """The stories of the edition. Search engines call an old page new when it changes, so code checks when the event happened.
+        `asked` are the subjects the reader wants: they come before whatever the house has on its front page."""
         today = today or date.today()
-        subject = f"Today is {today}. Today's most interesting news for this reader. If the profile is empty, cover technology and science.\n<profile>\n{profile}\n</profile>"
+        subject = f"Today is {today}. Today's most interesting news for this reader. If the profile is empty, cover technology and science.\n{_asked(asked)}<profile>\n{profile}\n</profile>"
         queries = await self.plan(subject)
-        sources = await self._choose([a for a in await self.web.front_page(queries, today) if a.url not in seen], profile, today, n)
-        log.info("%d stories from %s", len(sources), house())
-        if len(sources) >= ENOUGH:
+        front = [a for a in await self.web.front_page(queries, today) if a.url not in seen]
+        if not asked:
+            sources = [f for f, _ in await self._choose(front, profile, today, n)]
+            log.info("%d stories from %s", len(sources), house())
+            if len(sources) >= ENOUGH:
+                return sources[:n]
+            hits, from_today = await self._search_news(queries, seen | {f.url for f in sources})
+            # known outlets complete the edition; the others only when it would have fewer than two stories
+            for group, least in (([a for a in hits if known(a.url)], ENOUGH), ([a for a in hits if not known(a.url)], 2)):
+                if len(sources) < least:
+                    sources += [f for f, _ in await self._choose(group, profile, today, n - len(sources), from_today, sources)]
             return sources[:n]
-        day, week = await asyncio.gather(*(self._merge(*(self.web.search(q, period=p) for q in queries)) for p in ("d", "w")))
-        week += await self._merge(*(self.web.search(q, period="w", domains=KNOWN_OUTLETS) for q in queries[:2]))
-        taken = seen | {f.url for f in sources}
-        hits = list({a.url: a for a in [*day, *week] if a.url not in taken and not from_house(a.url)}.values())
-        from_today = {a.url for a in day}
-        # known outlets complete the edition; the others only when it would have fewer than two stories
-        for group, least in (([a for a in hits if known(a.url)], ENOUGH), ([a for a in hits if not known(a.url)], 2)):
-            if len(sources) < least:
-                sources += await self._choose(group, profile, today, n - len(sources), from_today, sources)
-        return sources[:n]
+
+        hits, from_today = await self._search_news(queries, seen, wide=False)
+        chosen = await self._choose([*front[:30], *(a for a in hits if known(a.url))], profile, today, n + 2, from_today, asked=asked)
+        if sum(k >= 0 for _, k in chosen) < 2:
+            chosen += await self._choose([a for a in hits if not known(a.url)], profile, today, n, from_today, [f for f, _ in chosen], asked)
+        if len(chosen) < 2:  # nothing on those subjects today: better the top stories than no edition
+            chosen += await self._choose(front, f"Today there is little about what this reader follows. Choose the top stories of the day for anyone.\n{profile}", today, n, chosen=[f for f, _ in chosen])
+        on, off = _in_turns(chosen), [f for f, k in chosen if k < 0]
+        log.info("%d stories on what the reader asked for (%s), %d on something else", len(on), ", ".join(asked), len(off))
+        if explore and len(on) >= 2:
+            on[2:2] = off[:1]  # the new subject takes the third place
+        return (on + [f for f in off if f not in on][: max(0, ENOUGH - len(on))])[:n]
+
+    async def _search_news(self, queries: list[str], taken: set[str], wide: bool = True) -> tuple[list[Hit], set[str]]:
+        """Each search costs Firecrawl credits. When it runs for most editions (wide=False), the week is searched only in known outlets."""
+        day, week = await asyncio.gather(*(self._merge(*(self.web.search(q, period=p, domains=d) for q in queries)) for p, d in (("d", None), ("w", None if wide else KNOWN_OUTLETS))))
+        if wide:
+            week += await self._merge(*(self.web.search(q, period="w", domains=KNOWN_OUTLETS) for q in queries[:2]))
+        return list({a.url: a for a in [*day, *week] if a.url not in taken and not from_house(a.url)}.values()), {a.url for a in day}
 
     async def _choose(self, hits: list[Hit], profile: str, today: date, n: int, from_today: set[str] = frozenset(),  # type: ignore[assignment]
-                      chosen: list[Source] = []) -> list[Source]:
-        hits = hits[:60]
+                      chosen: list[Source] = [], asked: list[str] = []) -> list[tuple[Source, int]]:
+        """Each story comes with the number of the asked subject it is about, or -1."""
+        hits = hits[:80]
         if not hits:
             return []
         listing = "\n".join(f"[{i}] {a.title} ({outlet(a.url)}, {a.date}) {a.summary[:160]}" for i, a in enumerate(hits))
         already = "Already in the edition, so do not pick the same event again: " + "; ".join(f.title for f in chosen) + "\n" if chosen else ""
-        e = await self.llm.structured("agent", prompts.SELECT, f"Today is {today}. Pick up to {n + 4}. Leave out anything that is not from the last 7 days, photo of the day pages and lists.\n{already}"
-                                      f"<profile>\n{profile}\n</profile>\n<sources>\n{listing}\n</sources>", Selection, 400)
-        idx = [i for i in dict.fromkeys(e.indexes) if 0 <= i < len(hits)][: n + 4]
+        tie = f"For two reports of the same event, prefer {HOUSE_NAMES[house()]}.\n" if asked else ""
+        e = await self.llm.structured("agent", prompts.SELECT, f"Today is {today}. Pick up to {n + 4}. Leave out anything that is not from the last 7 days, photo of the day pages and lists.\n{already}{tie}"
+                                      f"{_asked(asked)}<profile>\n{profile}\n</profile>\n<sources>\n{listing}\n</sources>", NewsSelection, 600)
+        picks = {p.index: p.asked if 0 <= p.asked < len(asked) else -1 for p in reversed(e.picks) if 0 <= p.index < len(hits)}
+        idx = [i for i in dict.fromkeys(p.index for p in e.picks) if i in picks][: n + 4]
+        about = {hits[i].url: picks[i] for i in idx}
         out = []
         for f in await self._read_many([hits[i] for i in idx], f"the main news event of the page. Today is {today}. The story will be told at length, so collect 10 to 16 facts when the page has them: "
                                        "numbers, names, places, causes, what came before, reactions, exceptions and what comes next"):
@@ -104,8 +141,8 @@ class Reporter:
             if age is None and f.url not in from_today or age is not None and age > MAX_AGE:
                 log.info("dropped, not recent (%s): %s", f.happened or "no date", f.title)
             else:
-                out.append(f)
-        return out[:n]
+                out.append((f, about[f.url]))
+        return out if asked else out[:n]  # with subjects asked for, the caller puts them in order before cutting
 
     async def deepen(self, story: Source, n: int = 2) -> Source:
         """One page is little for a long article. Reads who reported the same event: the outlets the page cites, or a search for it."""

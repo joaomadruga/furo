@@ -186,6 +186,8 @@ class News:
             if r.status_code != 429 or attempt == 3:
                 break
             await asyncio.sleep(4 * (attempt + 1))  # the plan limits how many pages are read at once and per minute
+        if r.status_code == 402:
+            log.error("Firecrawl is out of credits: no news until the plan is renewed or upgraded")
         r.raise_for_status()
         d = r.json()
         if d.get("success") is False:

@@ -43,22 +43,24 @@ class NoStory(Exception):
     pass
 
 
-async def _brief(n: "Core", reader: str) -> str:
+async def _brief(n: "Core", reader: str, interests: list[interest.Interest], explore: bool) -> str:
     """What the Reporter knows about the reader: what they said, and what they do."""
-    interests = await interest.refresh(n.db, n.memory, reader)
-    lines = [x for x in (interest.briefing(interests), EXPLORE if interests and _explores(n, reader) else "") if x]
+    lines = [x for x in (interest.briefing(interests), EXPLORE if explore else "") if x]
     profile = await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE
     return profile + ("\n<interests>\n" + "\n".join(lines) + "\n</interests>" if lines else "")
 
 
 def _explores(n: "Core", reader: str) -> bool:
-    """One new subject in three of every four editions of three stories: about one story in four."""
-    return n.db.one("SELECT COUNT(*) c FROM editions WHERE reader=? AND status='sent'", reader)["c"] % 4 != 3  # type: ignore[index]
+    """One new subject in three of every four editions of three stories: about one story in four. Never in the first one, right after they said what they want."""
+    return n.db.one("SELECT COUNT(*) c FROM editions WHERE reader=? AND status='sent'", reader)["c"] % 4 != 0  # type: ignore[index]
 
 
 async def _sources(n: "Core", reader: str) -> list[Source]:
     seen = {v["url"] for v in n.db.all("SELECT url FROM seen WHERE reader=?", reader)}
-    sources = await n.reporter.of_the_day(await _brief(n, reader), seen, today=date.fromisoformat(n.today()))
+    interests = await interest.refresh(n.db, n.memory, reader)
+    explore = bool(interests) and _explores(n, reader)
+    sources = await n.reporter.of_the_day(await _brief(n, reader, interests, explore), seen, today=date.fromisoformat(n.today()),
+                                          asked=interest.asked(interests), explore=explore)
     if not sources:
         raise NoStory("no story with a verified fact")
     return sources
@@ -240,7 +242,7 @@ async def _write_news(n: "Core", sources: list[Source], profile: str, known_tags
     wanted = [i for i in approved.values() if not avoided & {slug(t) for t in (i.topic, *i.tags)}]
     if len(wanted) < len(approved):
         log.info("dropped %d stories on subjects the reader avoids", len(approved) - len(wanted))
-    return [(i, sources[i.source]) for i in wanted[:MAX_NEWS]]
+    return [(i, sources[i.source]) for i in sorted(wanted, key=lambda i: i.source)[:MAX_NEWS]]  # the Reporter's order: what they asked for comes first
 
 
 def _news_claims(item: NewsItem) -> str:

@@ -60,6 +60,8 @@ class FakeLLM:
             return self.overrides[kind](user)
         if kind is S.SearchPlan:
             return S.SearchPlan(queries=["robôs"])
+        if kind is S.NewsSelection:
+            return S.NewsSelection(picks=[S.NewsPick(index=0, asked=-1), S.NewsPick(index=1, asked=-1)])
         if kind is S.Selection:
             return S.Selection(indexes=[0, 1])
         if kind is S.Reading:

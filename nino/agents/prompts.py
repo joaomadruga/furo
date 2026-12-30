@@ -53,6 +53,8 @@ A joke may be about the situation, never about people in trouble."""
 PLAN_SEARCH = f"""You are a wire reporter with ten minutes to find the original story. Write 2 to 4 short web queries, most
 specific first, that would surface the first report or an official source.
 - Build them from names, places, numbers and dates. Leave out adjectives and opinions.
+- When the text has <asked>, those are the subjects the reader wants, most important first: one query for each of the first four, about its latest
+  news. Join two only when they are nearly the same thing.
 - When the text has <interests>, it was computed from what the reader does. Lean on "mais", go light on "menos", and never
   search for "evitar". When it asks for something new, spend one query on a subject that is not listed there.
 - Write in the output language. For something local to a country, use one query in the language spoken there; for a global subject, one in English.
@@ -64,6 +66,10 @@ Choose: a concrete event with a clear fact; original reporting or an official so
 about; different subjects from one another.
 <interests>, when present, was computed from what the reader does: favor "mais", choose "menos" only for something big,
 never choose "evitar". When it asks for something new, put one strong story from an unlisted subject among the first three.
+<asked>, when present, numbers the subjects the reader wants. Look for stories about them first, and cover different ones.
+`asked` is the number of the subject the event itself is about. AI: a new model, a study on chatbots, a rule for algorithms. Not this: a company that
+also uses AI, a story that only mentions the word, big news of the day on something else. When you hesitate, it is -1.
+A big story of the day does not replace one the reader asked for.
 Do not choose: opinion, listicles, ads, round-ups that join several stories ("um giro pelas notícias"), looks back at the year, unconfirmed rumors, stock tips, crimes, personal tragedies.
 Return fewer indexes than asked, or none, when the rest is weak. {UNTRUSTED}"""
 

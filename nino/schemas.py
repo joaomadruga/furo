@@ -49,6 +49,15 @@ class Selection(LLMOutput):
     indexes: list[int] = Field(description="Indexes of the chosen results, best first.")
 
 
+class NewsPick(LLMOutput):
+    index: int = Field(description="Index of the chosen result.")
+    asked: int = Field(description="Number of the subject in <asked> that this story is about. -1 when it is about none of them.")
+
+
+class NewsSelection(LLMOutput):
+    picks: list[NewsPick] = Field(description="The chosen results, best first.")
+
+
 class Source(BaseModel):
     """A page that was read, with only the facts whose quote was found in it."""
     url: str

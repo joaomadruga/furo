@@ -115,10 +115,56 @@ class HouseWeb(FakeWeb):
 
 async def test_other_outlets_only_complete_the_edition():
     llm = FakeLLM()
-    llm.overrides[S.Selection] = lambda u: S.Selection(indexes=[0, 1, 2])
+    llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[S.NewsPick(index=i, asked=-1) for i in range(3)])
     for count, total, searches in ((3, 3, False), (1, 2, True), (0, 1, True)):
         w = HouseWeb(count)
         w.pages["https://g1.globo.com/1"] = PAGE
         with language.using("pt"):
             got = await Reporter(llm, w).of_the_day("", set(), today=TODAY)
         assert len(got) == total and bool(w.searched) == searches and [f.outlet for f in got][:count] == ["the news"] * count
+
+
+async def test_what_the_reader_asked_for_beats_the_front_page():
+    """The house always has enough stories: that must not stop the search for what the person wants."""
+    llm, w = FakeLLM(), HouseWeb(3)
+    found = [f"https://g1.globo.com/{i}" for i in range(4)]
+    w.pages |= {u: PAGE for u in found}
+
+    async def search(query, **k):
+        return [Hit(u, u, "") for u in found]
+    w.search = search
+
+    def pick(*asked):  # the house has indexes 0 to 2, the search 3 to 6
+        llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[S.NewsPick(index=i, asked=k) for i, k in asked])
+
+    async def edition(**k):
+        with language.using("pt"):
+            return [f.url for f in await Reporter(llm, w).of_the_day("", set(), today=TODAY, asked=["IA", "ciência"], **k)]
+    house = [h.url for h in w.hits]
+    pick((0, -1), (1, -1), (3, 0), (4, 0), (5, 1))
+    assert await edition() == [found[0], found[2], found[1]]  # one of each subject first, and nothing they did not ask for
+    assert "0. IA\n1. ciência" in next(u for _, kind, u in llm.requests if kind == "NewsSelection")
+    assert await edition(explore=True) == [found[0], found[2], house[0], found[1]]  # the new subject takes one place, never the first
+    pick((0, -1), (1, -1), (2, -1), (3, 0))
+    assert await edition() == [found[0], house[0], house[1]]  # a thin day is completed with the house
+    llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[] if "<asked>" in u else [S.NewsPick(index=i, asked=-1) for i in range(3)])
+    assert await edition() == house  # nothing on those subjects: the top stories, never an empty edition
+    pick((0, 9), (1, -5), (99, 0))
+    assert await edition() == house[:2]  # numbers that do not exist count as nothing
+
+
+async def test_the_first_edition_does_not_explore_and_starts_with_what_they_asked(n):
+    from nino import interest
+    from nino.flows import edition
+    r, _ = n.db.reader("5511")
+    interest.prefer(n.db, r["id"], "IA", "more")
+    interest.prefer(n.db, r["id"], "futebol", "avoid")
+    assert interest.asked(interest.of(n.db, r["id"])) == ["IA"] and not edition._explores(n, r["id"])
+    given = {}
+
+    async def of_the_day(brief, seen, **k):
+        given.update(k)
+        return ["x"]
+    n.reporter.of_the_day = of_the_day
+    await edition._sources(n, r["id"])
+    assert given["asked"] == ["IA"] and not given["explore"]
