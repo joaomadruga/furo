@@ -2,7 +2,7 @@
 
 export default function ErrorPage({ reset }: { reset: () => void }) {
   return (
-    <main className="message">
+    <main className="message" lang="pt-BR">
       <img src="/peek-wrong.svg" alt="" width={120} height={126} />
       <h1>A notícia não abriu</h1>
       <p>O furo não respondeu a tempo.</p>

@@ -9,14 +9,14 @@ const display = localFont({ src: "./fonts/Gab.woff2", weight: "400 900", variabl
 const mono = localFont({ src: "./fonts/GM.woff2", weight: "100 900", variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  title: "furo: seu jornaleiro no WhatsApp",
-  description: "As notícias que importam para você, de manhã, no WhatsApp. E se receber algo estranho, encaminhe que o furo apura.",
+  title: "nino: the news you want, early every day",
+  description: "Say out loud what you want to follow and get up to three stories each morning on WhatsApp, always with the source.",
 };
 export const viewport: Viewport = { themeColor: "#A9D2FF" };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR" className={`${headline.variable} ${text.variable} ${display.variable} ${mono.variable}`}>
+    <html lang="en" className={`${headline.variable} ${text.variable} ${display.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   );

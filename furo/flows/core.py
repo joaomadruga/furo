@@ -22,7 +22,7 @@ from ..agents.writer import Writer
 from ..agents import prompts
 from ..agents.podcaster import Podcaster
 from ..agents.reporter import Reporter
-from .. import costs, interest, language, links, stories
+from .. import costs, interest, language, leads, links, stories
 from ..community import Community
 from ..config import Config
 from ..db import Database, now, iso, new_id
@@ -32,6 +32,7 @@ from ..llm import LLM
 from ..memory import Memory
 from ..news import News
 from ..render import Renderer
+from ..transcribe import Ears
 from ..voice import Voice
 from ..whatsapp import Incoming, WhatsApp
 from . import edition, fact_check, group, onboarding, podcast
@@ -40,13 +41,13 @@ log = logging.getLogger(__name__)
 PAUSE = 1.5  # seconds between two messages: WhatsApp may swap messages sent together
 
 class Core:
-    def __init__(self, cfg: Config, db: Database, memory: Memory, llm: LLM, web: News, whatsapp: WhatsApp, render: Renderer, voice: Voice, groups: Groups | None = None, community: Community | None = None):
+    def __init__(self, cfg: Config, db: Database, memory: Memory, llm: LLM, web: News, whatsapp: WhatsApp, render: Renderer, voice: Voice, groups: Groups | None = None, community: Community | None = None, ears: Ears | None = None):
         self.cfg, self.db, self.memory, self.llm, self.whatsapp, self.render = cfg, db, memory, llm, whatsapp, render
         self.reporter, self.checker = Reporter(llm, web), Checker(llm)
         self.writer, self.archivist = Writer(llm, render), Archivist(llm, memory, db)
         self.host = Host(llm)
         self.mediator, self.groups, self.community = Mediator(llm), groups, community
-        self.podcaster, self.voice = Podcaster(llm), voice
+        self.podcaster, self.voice, self.ears = Podcaster(llm), voice, ears
         self.wake = asyncio.Event()
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._agents: dict[str, object] = {}  # one per language
@@ -209,6 +210,10 @@ class Core:
         await self.memory.ensure(reader["id"])
         # whatever was held while the window was closed
         await self.deliver_held(reader)
+        seal, e.text = leads.unseal(e.text)
+        if seal or e.button == "hi:start" or (e.kind == "text" and not e.forwarded and not self._looks_forwarded(e.text)):
+            if lead := leads.find(self.db, reader["phone"], seal):  # they already told the site what they want
+                return await onboarding.from_site(self, reader, lead, e.text)
         if e.kind == "button":
             return await self._button(reader, e)
         if command in language.COMMANDS and not onboarding.waiting(self, reader["id"]):

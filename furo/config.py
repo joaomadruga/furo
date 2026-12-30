@@ -21,6 +21,9 @@ class Config(BaseSettings):
     writer_effort: str = "medium"
     agent_effort: str = "low"
     checker_effort: str = "medium"
+    # Voice notes recorded on the site, first choice first. OpenAI turns whisper-1 off on 26 February 2027
+    transcribe_models: str = "whisper-1,gpt-transcribe"
+    daily_voice_notes: int = 300
 
     # News
     firecrawl_api_key: str = ""

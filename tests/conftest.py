@@ -124,6 +124,17 @@ class FakeVoice:
         return b"\0\0" * 24_000 * self.length
 
 
+class FakeEars:
+    text = "quero saber de energia solar"
+
+    def __init__(self):
+        self.languages = []
+
+    async def hear(self, audio, kind, language="en"):
+        self.languages.append(language)
+        return self.text
+
+
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch):
     monkeypatch.setattr("furo.flows.onboarding.PAUSE", 0)
@@ -144,7 +155,7 @@ def cfg(tmp_path):
 @pytest.fixture
 async def n(cfg):
     from furo.app import assemble
-    async with assemble(cfg, llm=FakeLLM(), web=FakeWeb(), whatsapp=FakeWhatsApp(), voice=FakeVoice()) as core:
+    async with assemble(cfg, llm=FakeLLM(), web=FakeWeb(), whatsapp=FakeWhatsApp(), voice=FakeVoice(), ears=FakeEars()) as core:
         core.web = core.reporter.web
         yield core
 

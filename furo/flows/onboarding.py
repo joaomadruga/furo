@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, language, links
+from .. import interest, language, leads, links
 from ..agents import prompts
 from ..db import iso, now
 from ..language import tr
@@ -42,6 +42,8 @@ SWITCHED = ("from now on, everything in english.", "pronto. daqui em diante, tud
 NOTED = ("got it. i'll look for news about {}.", "ahh, entendi. vou buscar notícias sobre {}.")
 GENERAL = ("i'll look for today's top stories.", "vou buscar as principais notícias do dia.")
 OPENED = ("i saw you opened", "vi que você abriu")
+FROM_SITE = ("hi, i'm nino. i heard what you told me on the site.", "oi, eu sou o nino. ouvi o que você me contou no site.")
+IN_PORTUGUESE = "\n\nprefere em português? é só me mandar “português”."
 READ = ("i saw you read", "vi que você leu")
 
 
@@ -141,10 +143,28 @@ async def message(n: "Core", reader: dict, text: str) -> None:
     await _finish(n, reader, turn.interests, archive=turn.next != "handoff")
 
 
+async def from_site(n: "Core", reader: dict, lead: dict, text: str) -> None:
+    """They introduced themselves on the site: no presentation, no question. Straight to the first edition."""
+    id_ = reader["id"]
+    if pending(n, id_):
+        n.db.set_language(id_, lead["language"])  # the one they read on the site, whatever the country of the number
+        language.use(lead["language"])
+    n.db.say(id_, "reader", f"[on the site] {lead['about']}")
+    n.db.say(id_, "reader", text)
+    if waiting(n, id_):
+        n.db.run("INSERT OR IGNORE INTO onboarding(reader,step,started) VALUES(?,?,?)", id_, "topics", iso(now()))
+        await _sticker(n, reader, "hello")
+        await n.tell(reader, tr(*FROM_SITE) + (IN_PORTUGUESE if language.current() == "en" and reader["phone"].startswith("55") else ""))
+        await asyncio.sleep(PAUSE)
+    await message(n, reader, f"{lead['about']}\n\n{text}")
+    leads.forget(n.db, reader["phone"], lead)
+
+
 async def button(n: "Core", reader: dict, e: Incoming) -> None:
     id_ = reader["id"]
     if e.button == "hi:no":
         n.db.run("UPDATE readers SET active=0 WHERE id=?", id_)
+        leads.forget(n.db, reader["phone"])
         return await n.tell(reader, tr("i won't send anything else.", "não mando mais nada."))
     if e.button == "hi:start":
         if waiting(n, id_):

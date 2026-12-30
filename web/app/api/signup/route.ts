@@ -1,9 +1,7 @@
-import { callApi } from "@/lib/api";
+import { callApi, fromOurPage } from "@/lib/api";
 
 export async function POST(req: Request) {
-  // only our own page may ask furo to write to someone
-  const origin = req.headers.get("origin");
-  if (!origin || new URL(origin).host !== req.headers.get("host")) return new Response(null, { status: 403 });
+  if (!fromOurPage(req)) return new Response(null, { status: 403 });
   const text = await req.text();
   if (text.length > 200) return new Response(null, { status: 413 });
   try {

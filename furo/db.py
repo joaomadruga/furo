@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS fact_checks(
   verdict TEXT, status TEXT NOT NULL, checks INTEGER NOT NULL DEFAULT 0, next_check TEXT, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS onboarding(
   reader TEXT PRIMARY KEY, step TEXT NOT NULL, questions INTEGER NOT NULL DEFAULT 0, started TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS leads(seal TEXT PRIMARY KEY, phone TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS leads_phone ON leads(phone);
 CREATE TABLE IF NOT EXISTS seen(reader TEXT NOT NULL, url TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(reader, url));
 CREATE TABLE IF NOT EXISTS held(
   id INTEGER PRIMARY KEY, reader TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, at TEXT NOT NULL);
@@ -190,4 +192,5 @@ class Database:
         self.run("DELETE FROM tasks WHERE status='done' AND run_after<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM events WHERE at<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM messages WHERE at<?", iso(now() - timedelta(days=60)))
+        self.run("DELETE FROM leads WHERE at<?", iso(now() - timedelta(days=30)))
         self.run("DELETE FROM group_messages WHERE at<?", iso(now() - timedelta(days=7)))

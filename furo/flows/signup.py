@@ -38,14 +38,26 @@ def mobile(raw: str) -> str | None:
     return f"55{d}" if re.fullmatch(r"[1-9]{2}9\d{8}", d) else None
 
 
+def anywhere(raw: str) -> str | None:
+    """Someone who will write first can be from any country, if the number says which one: +1 415 555 0123."""
+    d = "".join(c for c in raw if c.isdigit())
+    if raw.strip().startswith("+") and not d.startswith("55"):
+        return d if re.fullmatch(r"[1-9]\d{7,14}", d) else None
+    return mobile(raw)
+
+
 def _spellings(phone: str) -> tuple[str, str]:
     """WhatsApp still knows many Brazilian numbers without the ninth digit."""
-    return phone, phone[:4] + phone[5:]
+    return phone, phone[:4] + phone[5:] if phone.startswith("55") else phone
+
+
+def closed(n: "Core", phone: str) -> bool:
+    return bool(n.cfg.allowed_phones) and not n.cfg.allowed_phones.intersection(_spellings(phone))
 
 
 async def invite(n: "Core", phone: str) -> Outcome:
     spellings = _spellings(phone)
-    if n.cfg.allowed_phones and not n.cfg.allowed_phones.intersection(spellings):
+    if closed(n, phone):
         return "closed"
     reader = n.db.one("SELECT * FROM readers WHERE phone IN (?,?)", *spellings)
     language.use(reader["language"] if reader else language.initial(phone))

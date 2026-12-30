@@ -1,14 +1,9 @@
-import { Signup } from "@/components/signup";
-import { chatUrl } from "@/lib/whatsapp";
-import styles from "./landing.module.css";
+import type { Metadata } from "next";
+import { Landing } from "@/components/landing";
+import { landing } from "@/lib/landing";
+
+export const metadata: Metadata = { title: landing.en.title, description: landing.en.description, alternates: { canonical: "/", languages: { en: "/", "pt-BR": "/pt" } } };
 
 export default function Home() {
-  return (
-    <main className={styles.landing}>
-      <img className={styles.logo} src="/logo.svg" alt="furo" width={302} height={131} />
-      <div className={styles.center}>
-        <Signup chat={chatUrl("Oi, furo!")} />
-      </div>
-    </main>
-  );
+  return <Landing initial="en" />;
 }

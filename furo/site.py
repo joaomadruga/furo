@@ -6,12 +6,14 @@ import json
 import time
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import stories
-from .db import iso, now
+from . import leads, stories
+from .db import iso, new_id, now
 from .flows import edition, signup
+from .transcribe import FILE
 
 
 class Visit(BaseModel):
@@ -34,6 +36,11 @@ class Feedback(BaseModel):
 class Signup(BaseModel):
     phone: str = Field(max_length=30)
     source: str = Field(default="", max_length=64)  # the visitor's address, kept only in memory
+
+
+class Lead(Signup):
+    about: str = Field(min_length=2, max_length=3000)
+    language: Literal["en", "pt"] = "en"
 
 
 def _authorized(req: Request) -> None:
@@ -153,7 +160,43 @@ async def sign_up(s: Signup, req: Request):
     return {"status": await signup.invite(req.app.state.n, phone)}
 
 
+@signups.post("/lead")
+async def lead(l: Lead, req: Request):
+    """Phone and interests, before the first message. `seal` goes, unseen, in the text the person sends."""
+    n, phone = req.app.state.n, signup.anywhere(l.phone)
+    if not phone or not l.about.strip():
+        raise HTTPException(422)
+    if _too_many(req.app.state.leads, l.source):
+        raise HTTPException(429)
+    if signup.closed(n, phone):
+        return {"status": "closed"}
+    return {"status": "saved", "seal": leads.save(n.db, phone, l.about.strip(), l.language), "can_invite": bool(n.cfg.template_welcome and signup.mobile(phone))}
+
+
+LONGEST = 4_000_000  # bytes. The page stops at 90 seconds, well below this
+
+
+@signups.post("/voice")
+async def voice(req: Request, source: str = "", language: Literal["en", "pt"] = "en"):
+    """The body is the audio itself. It becomes text and is thrown away."""
+    n, kind = req.app.state.n, req.headers.get("content-type", "").split(";")[0].strip()
+    if kind not in FILE:
+        raise HTTPException(415)
+    if int(req.headers.get("content-length") or 0) > LONGEST or len(audio := await req.body()) > LONGEST:
+        raise HTTPException(413)
+    today = f"voice:{n.today()}:"
+    if _too_many(req.app.state.voices, source) or n.db.one("SELECT COUNT(*) c FROM events WHERE key LIKE ?", f"{today}%")["c"] >= n.cfg.daily_voice_notes:
+        raise HTTPException(429)
+    n.db.run("INSERT INTO events(key,at) VALUES(?,?)", today + new_id(), iso(now()))
+    try:
+        return {"text": (await n.ears.hear(audio, kind, language))[:3000]}
+    except httpx.HTTPStatusError as ex:
+        raise HTTPException(422 if ex.response.status_code == 400 else 502)
+    except httpx.HTTPError:
+        raise HTTPException(502)
+
+
 def mount(app: FastAPI) -> None:
-    app.state.signups = {}
+    app.state.signups, app.state.leads, app.state.voices = {}, {}, {}
     app.include_router(signups)
     app.include_router(router)

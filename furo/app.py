@@ -23,6 +23,7 @@ from .groups import Groups
 from .memory import Memory
 from .news import News
 from .render import Renderer
+from .transcribe import Whisper
 from .voice import Kokoro
 from .whatsapp import WhatsApp, signature_ok, parse_event
 
@@ -31,7 +32,7 @@ MEDIA_TYPES = {"png": "image/png", "webp": "image/webp", "mp3": "audio/mpeg"}
 
 
 @asynccontextmanager
-async def assemble(cfg: Config, *, llm=None, web=None, whatsapp=None, voice=None, groups=None):
+async def assemble(cfg: Config, *, llm=None, web=None, whatsapp=None, voice=None, groups=None, ears=None):
     """Starts every part. Tests swap the LLM, news and WhatsApp for fakes."""
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     render = Renderer()
@@ -39,7 +40,7 @@ async def assemble(cfg: Config, *, llm=None, web=None, whatsapp=None, voice=None
         await store.setup()
         try:
             db = Database(cfg.db)
-            yield Core(cfg, db, Memory(store), llm or OpenAI(cfg, costs.save_to(db)), web or News(cfg, http), whatsapp or WhatsApp(cfg, http), render, voice or Kokoro(cfg.voice_dir), groups or Groups(cfg, http), Community(cfg, http))
+            yield Core(cfg, db, Memory(store), llm or OpenAI(cfg, costs.save_to(db)), web or News(cfg, http), whatsapp or WhatsApp(cfg, http), render, voice or Kokoro(cfg.voice_dir), groups or Groups(cfg, http), Community(cfg, http), ears or Whisper(cfg, http))
         finally:
             await render.close()
 
