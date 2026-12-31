@@ -40,10 +40,13 @@ async def test_streak(n):
     assert streak.of(db, "r")["days"] == 3 and "3 dia(s)" in streak.note(streak.of(db, "r"))
 
 
-def test_game_comes_before_its_answer():
-    a = ["abre", "segue", "- um", "- dois", "são **oito** braços", "fim", "fim", "fim", "fim", "fim"]
-    assert quiz_place(a, "Oito") == 4 and quiz_place(a, "segue") == 1 and quiz_place(["só"], "x") == 1
-    assert quiz_place(["a", "b", "- c", "- d", "e", "f"], "zzz") == 1  # never inside a list
+def test_game_comes_right_after_what_it_asks():
+    a = ["abre", "segue", "o polvo tem:", "- um", "- são **oito** braços", "- três", "fim", "oito países viram"]
+    assert quiz_place(a, "O polvo usa oito braços", "Oito") == 6  # after the list, never inside it
+    assert quiz_place(a, "O estudo saiu em oito países", "oito") == 8  # the block that shares the sentence, not the first with the word
+    assert quiz_place(["só"], "é só", "só") == 1
+    assert quiz_place(["a", "Pesquisadores filmaram polvos caçando", "c"], "Pesquisadores filmaram polvos na caçada", "na caçada") == 2  # told in other words
+    assert quiz_place(["a", "b"], "Uma coisa nunca contada", "nunca") is None
 
 
 def picture(w, h, kind="PNG"):

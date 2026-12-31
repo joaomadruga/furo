@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,7 @@ from ..memory import EMPTY_PROFILE, slug
 from ..render import ready_made
 from ..render.engine import Picture
 from ..render.photo import Photo, usable
+from ..agents.prompts import HEARD_ASK
 from . import podcast
 from ..schemas import FakeStory, GapStory, NewsItem, Source
 from ..whatsapp import CAROUSEL_BODY_LIMIT
@@ -36,6 +38,7 @@ COVER_LIGHTS = ["first-light", "clear", "blossom"]
 GAME_EVERY = 3
 EXPLORE = "Bring something new today: one story from a subject that is not listed here."
 FAKE_TEXT = ("*Spot the fake.* Two are true, one is not. Swipe and tap the lie.", "*Qual é a falsa?* Duas são verdade, uma não. Passe os cartões e toque na mentira.")
+HEARD = ("*Fill the gap.* It is about the story you just heard. What is missing here?", "*Manchete furada.* É sobre a notícia que você acabou de ouvir. O que falta aqui?")
 GONE = ("I cannot find that story anymore. Tap one from the latest edition.", "Não achei mais essa notícia. Toque em uma da edição mais recente.")
 
 
@@ -66,10 +69,11 @@ async def _sources(n: "Core", reader: str) -> list[Source]:
     return sources
 
 
-async def _write_gap(n: "Core", sources: list[Source]) -> tuple[GapStory, Source] | None:
+async def _write_gap(n: "Core", sources: list[Source], ask: str = "", also: Source | None = None) -> tuple[GapStory, Source] | None:
+    """`also` is a second source that must support the headline too."""
     note = ""
     for _ in range(3):
-        p = await n.writer.gap(sources, note)
+        p = await n.writer.gap(sources, ask + note)
         if not 0 <= p.source < len(sources):
             note = "\nThe story index does not exist."
             continue
@@ -79,6 +83,8 @@ async def _write_gap(n: "Core", sources: list[Source]) -> tuple[GapStory, Source
             note = f"\nYour last headline was “{p.sentence}” with options {options}. Options must differ and the headline must be shorter."
             continue
         c = await n.checker.check(f"{p.sentence}. {p.context}", sources[p.source])
+        if c.result == "supports" and also:
+            c = await n.checker.check(f"{p.sentence}. {p.context}", also)
         if c.result == "supports":
             return p, sources[p.source]
         note = f"\nThe checker rejected “{p.sentence}”: {c.reason} Write another one."
@@ -121,17 +127,20 @@ async def create_gap(n: "Core", reader: str, sources: list[Source], edition: str
     r = await _write_gap(n, sources)
     if not r:
         return None
-    p, f = r
+    return await _save_gap(n, reader, *r, edition)
+
+
+async def _save_gap(n: "Core", reader: str, p: GapStory, f: Source, edition: str | None = None, id_: str | None = None, illustrated: bool = True, **more) -> str:
     before, after = p.before.strip(), p.after.strip()
     options = [p.answer, *p.wrong]
     random.shuffle(options)
     question = await n.writer.ready(ready_made.gap(before, after), [tr(*ready_made.GAP), *(t for t in (before, after) if t)])
-    photo, drawing = await _hero(n, f, f"{p.sentence}. {p.context}")  # the answer opens onto the real thing
+    photo, drawing = await _hero(n, f, f"{p.sentence}. {p.context}") if illustrated else (None, None)  # the answer opens onto the real thing
     reveal = await n.writer.ready(ready_made.gap_reveal(before, p.answer, after, f.outlet, "photo" if photo else "drawing" if drawing else "peek"),
                                   [tr(*ready_made.GAP), p.sentence, f.outlet], photo, drawing)
     names = [n.save_image(question.jpg), n.save_image(reveal.jpg)]
     return _save(n, reader, edition, "gap", {
-        "images": names, "options": options, "correct_index": options.index(p.answer), "sentence": p.sentence, "context": p.context, "url": f.url, "outlet": f.outlet})
+        "images": names, "options": options, "correct_index": options.index(p.answer), "sentence": p.sentence, "context": p.context, "url": f.url, "outlet": f.outlet, **more}, id_)
 
 
 async def _fake_items(n: "Core", reader: str, sources: list[Source]) -> tuple[list[dict], int] | None:
@@ -182,8 +191,8 @@ async def make_challenge(n: "Core", reader: str, edition: str) -> None:
     _save(n, reader, edition, "challenge", {"language": current(), "items": r[0], "correct_index": r[1]})
 
 
-def _save(n: "Core", reader: str, edition: str | None, kind: str, data: dict) -> str:
-    id_ = new_id()
+def _save(n: "Core", reader: str, edition: str | None, kind: str, data: dict, id_: str | None = None) -> str:
+    id_ = id_ or new_id()
     n.db.run("INSERT INTO games(id,reader,edition,kind,data,created) VALUES(?,?,?,?,?,?)", id_, reader, edition, kind,
                   json.dumps(data, ensure_ascii=False), iso(now()))
     return id_
@@ -204,6 +213,8 @@ async def send_game(n: "Core", reader: dict, id_: str) -> None:
         if not n.db.window_open(reader["id"]):
             return n.hold(reader["id"], "game", {"id": id_})
         text = tr("*Fill the gap.* What is missing here?", "*Manchete furada.* O que falta aqui?")
+        if d.get("heard"):
+            text = tr(*HEARD)
         await n.whatsapp.buttons(phone, text, [(f"game:{id_}:{i}", o) for i, o in enumerate(d["options"])], n.url(d["images"][0]))
     else:
         text = tr(*FAKE_TEXT)
@@ -258,19 +269,29 @@ async def _quiz(n: "Core", i: NewsItem, source: Source) -> dict | None:
     """The quiz is a bonus: a bad one is dropped and the story goes on."""
     if i.heavy or not i.quiz or not i.quiz.playable() or (await n.checker.check(i.quiz.sentence, source)).result != "supports":
         return None
+    if quiz_place(i.article, i.quiz.sentence, i.quiz.answer) is None:
+        log.info("game dropped: the article does not tell “%s”", i.quiz.sentence)
+        return None
     options = i.quiz.options
     random.shuffle(options)
-    return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip()),
-            "at": quiz_place(i.article, i.quiz.answer)}
+    return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip())}
 
 
-def quiz_place(article: list[str], answer: str) -> int:
-    """The block the game comes before: a little into the story, never after the answer was read and never inside a list."""
-    at = max(1, round(len(article) * 0.35))
-    told = next((k for k, p in enumerate(article) if answer.strip().casefold() in p.replace("**", "").casefold()), len(article))
-    at = min(at, max(1, told), len(article))
-    while 1 < at < len(article) and article[at].startswith("- "):
-        at -= 1
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", text.replace("**", "").casefold()) if len(w) > 3}
+
+
+def quiz_place(article: list[str], sentence: str, answer: str) -> int | None:
+    """The block the game comes before: right after the one that told its fact, so it is always about what was just read. Never inside
+    a list. None when no block tells it."""
+    words, answer = _words(sentence), answer.strip().casefold()
+    shared = [len(words & _words(b)) for b in article]
+    told = [k for k, b in enumerate(article) if answer in b.replace("**", "").casefold()] or [k for k, x in enumerate(shared) if words and x * 2 >= len(words)]
+    if not told:
+        return None
+    at = max(told, key=lambda k: (shared[k], -k)) + 1
+    while at < len(article) and article[at].startswith("- "):
+        at += 1
     return at
 
 
@@ -336,7 +357,7 @@ async def create_news(n: "Core", reader: str) -> dict:
     pics, quizzes, shots = await asyncio.gather(_covers(n, news), asyncio.gather(*(_quiz(n, i, f) for i, f in news)), asyncio.gather(*(_photos(n, i, f) for i, f in news)))
     _mark_seen(n, reader, [f.url for _, f in news])
     return {"items": [{"story": new_id(), "language": current(), "token": stories.new_token(), "headline": i.headline, "summary": i.summary, "label": i.label, "topic": i.topic,
-                       "tags": i.tags, "article": i.article, "section_headings": i.section_headings,
+                       "tags": i.tags, "heavy": i.heavy, "article": i.article, "section_headings": i.section_headings,
                        "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.jpg), "photos": ph,
                        "facts": [x.model_dump() for s in (f, *f.more) for x in s.excerpts],
                        "also": [{"outlet": s.outlet, "url": s.url} for s in f.more]} for (i, f), p, q, ph in zip(news, pics, quizzes, shots)]}
@@ -560,6 +581,28 @@ async def single_game(n: "Core", reader: dict, kind: str) -> None:
         _mark_seen(n, reader["id"], [f.url for f in sources])
         ready = {"id": id_}
     await send_game(n, reader, ready["id"])
+
+
+async def game_after_audio(n: "Core", reader: dict, story_id: str, format_: str) -> None:
+    """The game lives in the page. Who listened and never opened the page gets it here, about what they heard. It moves the same streak."""
+    s, id_ = stories.get(n.db, reader["id"], story_id), f"audio-{story_id}"
+    if not s or s["data"].get("heavy", not s["data"].get("quiz")) or _opened_page(n, story_id):
+        return
+    if not n.db.one("SELECT 1 FROM games WHERE id=?", id_):
+        heard = podcast.heard(n, s, format_)
+        if not heard:
+            return
+        r = await _write_gap(n, [heard], HEARD_ASK, also=podcast.own_source(s))
+        if not r:
+            return
+        await _save_gap(n, reader["id"], *r, id_=id_, illustrated=False, heard=True)
+    async with n.lock(reader["id"]):
+        if not _opened_page(n, story_id):  # they may have gone there while it was being made
+            await send_game(n, reader, id_)
+
+
+def _opened_page(n: "Core", story: str) -> bool:
+    return bool(n.db.one("SELECT 1 FROM visits WHERE story=?", story))
 
 
 async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:

@@ -1,4 +1,6 @@
-"""One introduction, one preference question and two one-time follow-ups."""
+"""One introduction, one preference question, one more when the answer was too broad, and two one-time follow-ups.
+
+The first edition waits for the answer to the second question, but only for a while: nobody is left without news for not answering."""
 from __future__ import annotations
 
 import asyncio
@@ -17,9 +19,9 @@ from .. import interest, language, leads, links
 from ..agents import prompts
 from ..db import iso, now
 from ..language import tr
-from ..memory import EMPTY_PROFILE
+from ..memory import EMPTY_PROFILE, slug
 from ..render import onboarding as art
-from ..schemas import ReadingQuestion
+from ..schemas import HostTurn, ReadingQuestion
 from ..whatsapp import Incoming
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 PAUSE = 1.5
+PATIENCE = timedelta(minutes=3)  # how long the first edition waits for the answer
 HELLO = ("hi, i'm nino. get the news early and dive deeper into what matters to you.",
          "oi, eu sou o nino. te ajudo a ficar por dentro cedo e ir mais fundo no que te interessa.")
 ASK = ("tell me a little about yourself and the news you like to follow. type, send a voice note or pick a topic.",
@@ -128,11 +131,13 @@ async def message(n: "Core", reader: dict, text: str) -> None:
     id_ = reader["id"]
     if waiting(n, id_):
         return await start(n, reader)
+    broad = _broad(n, id_)
     try:
-        turn = await n.host.turn(await n.memory.read(id_, "/profile.md") or EMPTY_PROFILE, text)
+        profile = await n.memory.read(id_, "/profile.md") or EMPTY_PROFILE
+        turn = await (n.host.turn(profile, text, _asked(n, id_), broad) if broad else n.host.turn(profile, text))
     except Exception:
         log.exception("could not extract onboarding interests")
-        return await _finish(n, reader, [])
+        return await _finish(n, reader, broad)
     if turn.next == "handoff":
         await n.converse(reader)
         if not turn.interests:
@@ -140,7 +145,46 @@ async def message(n: "Core", reader: dict, text: str) -> None:
     for subject in turn.avoid:
         await n.memory.note_avoid(id_, subject)
         interest.prefer(n.db, id_, subject, "avoid")
-    await _finish(n, reader, turn.interests, archive=turn.next != "handoff")
+    if not broad and await _deepen(n, reader, turn.interests, turn):
+        return
+    if broad and turn.interests:
+        replaced = {slug(x) for x in turn.replaces}
+        await interest.refine(n.db, n.memory, id_, [x for x in broad if slug(x) in replaced], turn.interests)
+        broad = [x for x in broad if slug(x) not in replaced]
+    await _finish(n, reader, [*turn.interests, *broad], archive=turn.next != "handoff")
+
+
+def _broad(n: "Core", reader: str) -> list[str]:
+    """The subjects nino asked more about, while it waits for the answer."""
+    row = _row(n, reader)
+    if not row or row["step"] != "deepen" or not pending(n, reader):
+        return []
+    return interest.asked(interest.of(n.db, reader))[:3]
+
+
+def _asked(n: "Core", reader: str) -> str:
+    task = n.db.one("SELECT data FROM tasks WHERE dedupe=?", f"go:{reader}")
+    return json.loads(task["data"])["question"] if task else ""
+
+
+async def _deepen(n: "Core", reader: dict, subjects: list[str], turn: HostTurn) -> bool:
+    """Asks, once, which part of a broad subject they want. False when there is nothing to ask and the welcome can go on."""
+    id_, question = reader["id"], links.extract(turn.question)[0]
+    if turn.next != "deepen" or not subjects or "?" not in question or len(question) > 300 or not pending(n, id_) or not interest.unasked(n.db, id_):
+        return False
+    await _note(n, id_, subjects)
+    await n.tell(reader, question)
+    with n.db.transaction():
+        interest.mark_asked(n.db, id_)
+        n.db.run("UPDATE onboarding SET step='deepen' WHERE reader=?", id_)
+        n.db.enqueue("welcome_go", id_, {"question": question}, dedupe=f"go:{id_}", after=now() + PATIENCE)
+    return True
+
+
+async def go(n: "Core", reader: dict) -> None:
+    """They did not answer in time: the first edition goes with what they had said."""
+    if broad := _broad(n, reader["id"]):
+        await _finish(n, reader, broad, archive=True)
 
 
 async def from_site(n: "Core", reader: dict, lead: dict, text: str) -> None:
@@ -186,14 +230,26 @@ async def button(n: "Core", reader: dict, e: Incoming) -> None:
         subject = e.text
     else:
         return
+    if pending(n, id_) and interest.unasked(n.db, id_):
+        try:
+            turn = await n.host.turn(await n.memory.read(id_, "/profile.md") or EMPTY_PROFILE, f"[picked from the list] {subject}")
+        except Exception:
+            log.exception("going on with the subject as it is")
+        else:
+            if await _deepen(n, reader, [subject], turn):
+                return
     await _finish(n, reader, [subject])
+
+
+async def _note(n: "Core", reader: str, subjects: list[str]) -> None:
+    for subject in subjects:
+        await n.memory.note_interest(reader, subject)
+        interest.prefer(n.db, reader, subject, "more")
 
 
 async def _finish(n: "Core", reader: dict, subjects: list[str], *, archive: bool = False) -> None:
     id_ = reader["id"]
-    for subject in subjects:
-        await n.memory.note_interest(id_, subject)
-        interest.prefer(n.db, id_, subject, "more")
+    await _note(n, id_, subjects)
     names = tr(" and ", " e ").join(links.extract(s)[0].lower() for s in subjects)
     text = tr(*NOTED).format(names) if names else tr(*GENERAL)
     if not pending(n, id_):

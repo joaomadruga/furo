@@ -83,6 +83,13 @@ class Memory:
     async def note_avoid(self, reader: str, subject: str) -> None:
         await self._note(reader, f"- Não quer notícias sobre {self._one_line(subject)}.")
 
+    async def drop_interest(self, reader: str, interest: str) -> None:
+        """It was replaced by something more specific."""
+        line = f"- Quer notícias sobre {self._one_line(interest)}.".casefold()
+        async with self._locks[reader]:
+            if p := await self.read(reader, "/profile.md"):
+                await self._write(reader, "/profile.md", "\n".join(l for l in p.split("\n") if l.strip().casefold() != line))
+
     @staticmethod
     def _one_line(s: str) -> str:
         return " ".join(s.split())[:80].rstrip(".")

@@ -346,7 +346,9 @@ class HostTurn(LLMOutput):
     reason: str = Field(description="One sentence: what the reader just told you, and what is still worth knowing.")
     interests: list[str] = Field(max_length=3, description="Subjects the reader asked for in the last message, in the reader's language, 1 to 5 words each. Usually one; empty if none.")
     avoid: list[str] = Field(max_length=3, description="Subjects the reader said they do not want. Usually empty.")
-    next: Literal["finish", "handoff"]
+    replaces: list[str] = Field(default_factory=list, max_length=3, description="Only after your own question: the names in <broad> that `interests` now makes specific. Otherwise empty.")
+    next: Literal["finish", "handoff", "deepen"]
+    question: str = Field(default="", description="For deepen: one question, up to 160 characters. Otherwise empty.")
 
 
 class MemoryUpdate(LLMOutput):

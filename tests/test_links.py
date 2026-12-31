@@ -1,10 +1,9 @@
 
 import httpx
-import httpx
 import pytest
 from test_flows import says
 
-from nino import links
+from nino import bubbles, links
 
 
 @pytest.mark.parametrize("text,clean,urls", [
@@ -60,3 +59,40 @@ async def test_no_message_has_a_link_in_its_text(n, drain):
         if kind == "sticker":
             continue  # media URL only, no caption
         assert "http" not in (args[1] if kind == "image" else args[0])
+
+
+async def test_an_answer_leaves_in_several_messages_with_the_link_in_the_last(n):
+    r, _ = n.db.reader("5511999990000")
+    await n.show(r, "terceira.", [("https://a.com/1", "")], before=["primeira.", "segunda."])
+    assert [(s[0], s[1][0]) for s in n.whatsapp.sent] == [("text", "primeira."), ("text", "segunda."), ("link", "terceira.")]
+    said = n.db.conversation(r["id"])
+    assert len(said) == 1 and said[0]["text"] == "primeira.\n\nsegunda.\n\nterceira.\nhttps://a.com/1"
+
+
+async def test_a_failure_in_the_middle_does_not_repeat_what_was_sent(n):
+    r, _ = n.db.reader("5511999990000")
+    text, calls = n.whatsapp.text, []
+
+    async def flaky(*a):
+        calls.append(a[1])
+        if a[1] == "b":
+            raise httpx.ConnectError("down")
+        await text(*a)
+    n.whatsapp.text = flaky
+    await n.show(r, "c", [], before=["a", "b"])
+    assert calls == ["a", "b", "c"]
+    calls.clear()
+    with pytest.raises(httpx.HTTPError):  # nothing went out yet: the task may repeat
+        await n.show(r, "c", [], before=["b", "a"])
+    assert calls == ["b"]
+
+
+def test_bubbles():
+    assert bubbles.split("oi") == ["oi"] and bubbles.split("") == []
+    assert bubbles.split("um.\n\ndois.\n\n\ntrês.") == ["um.", "dois.", "três."]
+    assert bubbles.split("são três:\n\n- a\n- b\n\nfim") == ["são três:\n- a\n- b", "fim"]
+    assert bubbles.split("*Falso.* Não vai.\n\n*Outra* coisa.") == ["*Falso.* Não vai.", "*Outra* coisa."]
+    wall = bubbles.split("O Dr. Silva disse que a regra 3.5 muda tudo neste ano. " * 12)
+    assert 1 < len(wall) <= bubbles.MOST and all(len(b) <= bubbles.LONGEST and b.startswith("O Dr. Silva") and b.endswith("ano.") for b in wall)
+    many = bubbles.split("\n\n".join(f"parte {i}" for i in range(9)))
+    assert len(many) == bubbles.MOST and "\n\n".join(many).count("parte") == 9

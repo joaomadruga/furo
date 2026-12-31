@@ -14,7 +14,7 @@ from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 
 from .. import interest, language, streak
-from ..memory import namespace
+from ..memory import namespace, slug
 from . import prompts
 
 @dataclass
@@ -64,6 +64,20 @@ async def set_interest(subject: str, level: Literal["more", "less", "avoid", "ke
     level: 'more', 'less', 'avoid' (none at all) or 'keep' (back to normal)."""
     c = runtime.context
     interest.prefer(c.core.db, c.reader, subject, level)
+    if level == "more" and slug(subject) in interest.BROAD:
+        return "Saved. It applies from the next edition. This subject is broad: unless they already said which part of it they want, ask it now, in one short question."
+    return "Saved. It applies from the next edition."
+
+
+@tool
+async def refine_interest(broad: list[str], specific: list[str], runtime: ToolRuntime[Context]) -> str:
+    """Replace subjects that are too broad with the specific ones the reader just told you. The next searches look for the specific ones.
+    broad: the subjects being replaced, with the names they have in interests.md.
+    specific: 1 to 3 subjects the reader named, in their language, 1 to 5 words each, clear without the conversation ("chips de IA", not "chips")."""
+    c, specific = runtime.context, [s for s in specific if s.strip()][:3]
+    if not specific:
+        return "Nothing changed: no specific subject was given."
+    await interest.refine(c.core.db, c.core.memory, c.reader, broad, specific)
     return "Saved. It applies from the next edition."
 
 
@@ -88,7 +102,7 @@ def create_nino(model: Any, store: Any) -> Any:
     """Its prompt carries the current language, so there is one agent per language."""
     return create_deep_agent(
         model=model,
-        tools=[search_news, check_claim, send_game, send_edition, set_interest, set_language, get_score],
+        tools=[search_news, check_claim, send_game, send_edition, set_interest, refine_interest, set_language, get_score],
         system_prompt=language.prompt(prompts.NINO),
         context_schema=Context,
         backend=CompositeBackend(default=StateBackend(), routes={

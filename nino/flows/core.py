@@ -9,6 +9,7 @@ import re
 import shutil
 from collections import defaultdict
 from datetime import timedelta
+from typing import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -24,7 +25,7 @@ from ..agents import prompts
 from ..agents.photo_editor import PhotoEditor
 from ..agents.podcaster import Podcaster
 from ..agents.reporter import Reporter
-from .. import costs, interest, language, leads, links, stories
+from .. import bubbles, costs, interest, language, leads, links, stories
 from ..community import Community
 from ..config import Config
 from ..db import Database, now, iso, new_id
@@ -85,6 +86,9 @@ class Core:
         self.wake.set()
         return ok
 
+    async def stay_awake(self, minutes: int) -> None:
+        await keep_sprite_awake(minutes)
+
     async def tell(self, reader: dict, text: str) -> None:
         text, _ = links.extract(text)
         if not text:
@@ -92,9 +96,10 @@ class Core:
         await self.whatsapp.text(reader["phone"], text)
         self.db.say(reader["id"], "nino", text)
 
-    async def show(self, reader: dict, text: str, urls: list[tuple[str, str]], image: str | None = None) -> None:
+    async def show(self, reader: dict, text: str, urls: list[tuple[str, str]], image: str | None = None, before: list[str] = []) -> None:
         """A message with its links as buttons. urls: (address, text of its message). The first one goes with `text`, under the image;
-        WhatsApp takes one link button per message, so each of the others is a short message of its own."""
+        WhatsApp takes one link button per message, so each of the others is a short message of its own.
+        `before` are messages of the same answer that go first, one by one."""
         phone, ours = reader["phone"], self.cfg.site_url.rstrip("/") + "/"
         text, _ = links.extract(text)
         unique: dict[str, str] = {}
@@ -102,23 +107,25 @@ class Core:
             if url:
                 unique.setdefault(url, links.extract(label)[0])
         urls = list(unique.items())
-        said = "\n".join([text, *(u for u, _ in urls)])  # the conversation agent still needs the addresses
+        said = "\n".join(["\n\n".join([*before, text]), *(u for u, _ in urls)])  # one answer in the history; the agent still needs the addresses
+        for k, t in enumerate(before):
+            try:
+                await self.whatsapp.text(phone, t)
+            except httpx.HTTPError as ex:
+                if not k:
+                    raise
+                log.warning("part of an answer not sent: %s", type(ex).__name__)  # repeating the task would send the others twice
+            await asyncio.sleep(PAUSE)
 
         async def plain(t: str) -> None:
             await (self.whatsapp.image(phone, image, t) if image else self.whatsapp.text(phone, t))
 
-        if not urls:
-            await plain(text)
-        else:
-            (url, _), body = urls[0], text
-            if not image and len(text) > 1024:  # more than a message with a button holds
-                await self.whatsapp.text(phone, text)
-                body = tr("The source:", "A fonte:")
-            try:
-                await self.whatsapp.link(phone, body or tr("Here it is:", "Aqui está:"), links.button(url, ours), url, image)
-            except httpx.HTTPStatusError as ex:
-                log.warning("link button refused (%s): sending the message without the URL", ex.response.status_code)
-                await plain(body or tr("the link is unavailable right now.", "o link está indisponível agora."))
+        try:
+            await self._main(phone, text, urls, image, plain, ours)
+        except httpx.HTTPError as ex:
+            if not before:
+                raise
+            log.warning("end of an answer not sent: %s", type(ex).__name__)
         self.db.say(reader["id"], "nino", said)
         for url, t in urls[1:]:
             await asyncio.sleep(PAUSE)
@@ -126,6 +133,19 @@ class Core:
                 await self.whatsapp.link(phone, t or tr("Another source.", "Outra fonte."), links.button(url, ours), url)
             except httpx.HTTPError as ex:  # the main message is out: repeating the task would send it twice
                 log.warning("extra link not sent: %s", type(ex).__name__)
+
+    async def _main(self, phone: str, text: str, urls: list[tuple[str, str]], image: str | None, plain: Callable[[str], Awaitable[None]], ours: str) -> None:
+        if not urls:
+            return await plain(text)
+        (url, _), body = urls[0], text
+        if not image and len(text) > 1024:  # more than a message with a button holds
+            await self.whatsapp.text(phone, text)
+            body = tr("The source:", "A fonte:")
+        try:
+            await self.whatsapp.link(phone, body or tr("Here it is:", "Aqui está:"), links.button(url, ours), url, image)
+        except httpx.HTTPStatusError as ex:
+            log.warning("link button refused (%s): sending the message without the URL", ex.response.status_code)
+            await plain(body or tr("the link is unavailable right now.", "o link está indisponível agora."))
 
     # ── incoming ──
     def receive(self, e: Incoming, key: str) -> bool:
@@ -175,13 +195,15 @@ class Core:
         if t["kind"] == "incoming":
             async with self._locks[reader["id"]]:
                 await self._incoming(reader, Incoming(**d["e"]))
-        elif t["kind"] in ("release_news", "welcome_read", "welcome_checks"):
+        elif t["kind"] in ("release_news", "welcome_read", "welcome_checks", "welcome_go"):
             async with self.lock(reader["id"]):
                 reader = self.db.by_id(reader["id"])
                 if not reader or not reader["active"]:
                     return
                 if t["kind"] == "release_news":
                     await edition.send_news(self, reader, d["edition"])
+                elif t["kind"] == "welcome_go":
+                    await onboarding.go(self, reader)
                 else:
                     await onboarding.follow_up(self, reader, d)
         elif t["kind"] == "archive":
@@ -195,6 +217,8 @@ class Core:
         elif t["kind"] == "podcast":
             await keep_sprite_awake(45)  # longer than the usual 15 minutes: many turns, then the recording
             await podcast.make(self, reader, d["story"], d["format"])
+        elif t["kind"] == "audio_game":
+            await edition.game_after_audio(self, reader, d["story"], d["format"])
         elif t["kind"] == "check_claim":
             await fact_check.start(self, reader, d["text"], t["id"], asked=d.get("asked", False))
         elif t["kind"] == "recheck":
@@ -265,14 +289,18 @@ class Core:
 
     async def converse(self, reader: dict) -> None:
         agent = self._agents.get(language.current()) or self._agents.setdefault(language.current(), create_nino(self.llm.chat("agent"), self.memory.store))
-        await interest.refresh(self.db, self.memory, reader["id"])
+        interests = await interest.refresh(self.db, self.memory, reader["id"])
+        wide = interest.broad(interests) if interest.unasked(self.db, reader["id"]) else []
         with costs.step("agent", "Conversation"):
             r, opened = await converse(agent, Context(reader["id"], self), self.db.conversation(reader["id"]))
         if any(p.startswith("/stories/") for p in opened):  # they talked about a story: that is interest too
             stories.mark_asked(self.db, reader["id"], [s["id"] for s in stories.activity(self.db, reader["id"]) if interest.path(s) in opened])
         text, urls = links.extract(r or tr("I got lost. Can you say it another way?", "Me perdi aqui. Pode dizer de outro jeito?"))
+        if "?" in text and any(w.casefold() in text.casefold() for w in wide):  # it asked about a broad subject: once is enough
+            interest.mark_asked(self.db, reader["id"])
+        *before, text = bubbles.split(text) or [""]
         titles = {s["data"]["url"]: s["data"]["headline"] for s in stories.activity(self.db, reader["id"])} if len(urls) > 1 else {}
-        await self.show(reader, text, [(u, links.lead(titles.get(u, ""))) for u in urls])
+        await self.show(reader, text, [(u, links.lead(titles.get(u, ""))) for u in urls], before=before)
         self.db.enqueue("archive", reader["id"])
         self.wake.set()
 

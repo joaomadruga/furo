@@ -10,16 +10,16 @@ Made by João and Gervásio for Fly.io's [Hack-mas 2026](https://fly.io/hackmas)
 
 | You see | What happens |
 |---|---|
-| **Welcome** | One question by text, voice or topic list, then an optional game and the first edition |
+| **Welcome** | One question by text, voice or topic list. If the answer is too broad (“technology”), one more question asks which part of it, and the specific subjects replace the broad one in the searches. Then an optional game and the first edition |
 | **Today's news** | Up to three stories in a carousel, chosen for the reader. The subjects they asked for come first, one story of each, whatever is on the front pages. For the same event, and when nothing was asked, the choice starts from [the news](https://thenewscc.beehiiv.com/) in Portuguese or [Morning Brew](https://www.morningbrew.com/) in English; other known outlets complete the edition. The page tells the story at length, from up to three outlets, with the real photos that an agent finds relevant. Each card gives the headline and key fact, with a See more button that opens our page in one tap. The next message offers the audio |
 | **Streak** | Inside each story there is a small “Manchete furada”. Answering one a day, right or wrong, punches the day and moves the streak (`nino/streak.py`). A day without a game does not break it, and the conversation agent knows the count. It is the only streak: “Qual é a falsa?” before an edition does not move it, and answering that one brings another the next morning |
-| **Listen** | The reader picks one of two ways. “Ouvir a notícia”: two hosts tell the story. “Ouvir especialistas”: a moderator and three invented specialists debate it. Made only after the tap, up to 15 minutes |
-| **The page** | The whole story with its source, a “Manchete furada” about it, a floating like / dislike, and a background that takes its tones from the photo (`nino/tones.py`) |
+| **Listen** | The reader picks one of two ways. “Ouvir a notícia”: two hosts tell the story. “Ouvir especialistas”: a moderator and three invented specialists debate it. Made only after the tap, up to 15 minutes. If the reader has not opened the page by the time the audio ends, a “Manchete furada” about what was said arrives in the chat |
+| **The page** | The whole story with its source, a “Manchete furada” about what was just read, a floating like / dislike, and a background that takes its tones from the photo (`nino/tones.py`) |
 | **Qual é a falsa?** (which one is fake?) | A carousel with three headlines, two true and one false. The false one is a debunked rumor or a company that does not exist |
 | **Manchete furada** (headline with a hole) | A real headline with a hole in it and three buttons |
 | **Forward it, nino checks it** | Text, a screenshot or audio becomes a sourced verdict: true, false, missing context or unconfirmed. Unconfirmed claims are checked again for about a week, and nino returns when it knows |
 | **Groups** | nino invites readers who share an interest to a WhatsApp group, opens the subject and then moderates: quiet by default, it checks disputed facts and closes with a summary |
-| **Conversation** | It answers questions about the news and remembers what you like |
+| **Conversation** | It answers questions about the news and remembers what you like, in short messages, one thought in each (`nino/bubbles.py`) |
 
 Games are occasional: the reader asks for one, or accepts the invitation that comes with every third edition.
 
@@ -55,7 +55,7 @@ All prompts are in `nino/agents/prompts.py`.
 
 **The podcast.** `nino/flows/podcast.py` gives the turns and keeps the time. Each line is checked against the sources before the next speaker hears it. `nino/deepgram.py` records it with Deepgram's Flux TTS, with a cast for each language. With `SPEECH_PROVIDER=original`, `nino/voice.py` records it with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), an open model that runs on the server's CPU. Lia, the journalist accredited by nino, hosts every episode and brings the topics. Everybody introduces themselves and says goodbye. The message that goes with the audio says that the voices are AI and that the specialists are fictional. A recording is reused when another reader asks for the same story.
 
-**The welcome.** The Host extracts interests from the introduction. Readers can skip the game or wait 60 seconds for the edition. Two hours later, nino asks about a story they opened. It offers fact-checking 23 hours after the last reply if they have not already used it. The pictures are ready-made; after editing `nino/render/onboarding.py`, run `uv run nino render-onboarding`.
+**The welcome.** The Host extracts interests from the introduction. When all of them are broad, it asks one follow-up, and the first edition waits up to three minutes for the answer. Readers who never got that question get it once from nino, in the conversation. Readers can skip the game or wait 60 seconds for the edition. Two hours later, nino asks about a story they opened. It offers fact-checking 23 hours after the last reply if they have not already used it. The pictures are ready-made; after editing `nino/render/onboarding.py`, run `uv run nino render-onboarding`.
 
 **The groups.** `nino/community.py` finds the readers: one embedding per interest (OpenAI), kept and searched in Pinecone, which never gets a phone or a message. `nino match-groups` shows who would be brought together. The Mediator suggests one move after each pause, and `nino/flows/group.py` limits how often nino may speak. Groups use a second number and an unofficial connection, with the risks described in [bridge/README.md](../bridge/README.md).
 

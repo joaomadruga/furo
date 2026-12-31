@@ -6,7 +6,7 @@ import pytest
 from PIL import Image, ImageChops, ImageSequence, ImageStat
 from test_flows import reader, says
 
-from nino import language
+from nino import interest, language
 from nino import schemas as S
 from nino import stories, streak
 from nino.db import iso, now
@@ -205,3 +205,64 @@ async def test_first_edition_before_the_hour_does_not_replace_the_one_of_the_mor
     assert n.tick()["editions"] == 0
     clock = datetime(2026, 12, 30, 11, 7, tzinfo=timezone.utc)  # 8:07
     assert n.tick()["editions"] == 1 and n.tick()["editions"] == 0
+
+
+ASK = "tecnologia é um mundo. o que te pega mais: chips, robôs ou apps?"
+
+
+async def picks_a_broad_subject(n, drain):
+    n.llm.overrides[S.HostTurn] = lambda u: turn(next="deepen", interests=["Tecnologia"], question=ASK)
+    says(n, "oi")
+    await drain(n)
+    says(n, "Tecnologia", "button", button="hi:topic:tech")
+    await drain(n)
+    r = reader(n)
+    assert n.whatsapp.sent[-1][1][0] == ASK and r["onboarding_status"] == "pending" and not n.db.one("SELECT 1 FROM editions")
+    return r
+
+
+async def test_a_broad_subject_is_narrowed_before_the_first_edition(n, drain):
+    r = await picks_a_broad_subject(n, drain)
+    heard = []
+    n.llm.overrides[S.HostTurn] = lambda u: heard.append(u) or turn(next="finish", interests=["chips e semicondutores"], replaces=["tecnologia"])
+    says(n, "chips")
+    await drain(n)
+    assert ASK in heard[0] and "<broad>Tecnologia</broad>" in heard[0]
+    assert interest.asked(interest.of(n.db, r["id"])) == ["chips e semicondutores"]
+    profile = await n.memory.read(r["id"], "/profile.md")
+    assert "chips e semicondutores" in profile and "Tecnologia" not in profile
+    assert reader(n)["onboarding_status"] == "done" and n.db.one("SELECT 1 FROM editions")
+    n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='welcome_go'")
+    n.whatsapp.sent.clear()
+    await drain(n)
+    assert not n.whatsapp.sent  # already answered
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_the_broad_subject_stays_when_they_want_all_of_it_or_do_not_answer(n, drain, answers):
+    r = await picks_a_broad_subject(n, drain)
+    n.llm.overrides[S.HostTurn] = lambda u: turn(next="finish")
+    if answers:
+        says(n, "tudo")
+    else:
+        n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='welcome_go'")
+    await drain(n)
+    assert interest.asked(interest.of(n.db, r["id"])) == ["Tecnologia"]
+    assert reader(n)["onboarding_status"] == "done" and "notícias sobre tecnologia" in str(n.whatsapp.sent) and str(n.whatsapp.sent).count(ASK) == 1
+
+
+async def test_the_conversation_asks_once_and_replaces_the_subject(n, drain):
+    from test_agent import AIMessage, ScriptedModel, call
+    r, _ = n.db.reader("5583999990000")
+    n.db.run("UPDATE readers SET onboarding_status='done', created='2999'")
+    interest.prefer(n.db, r["id"], "Tecnologia", "more")
+    m = ScriptedModel(seen=[], messages=iter([AIMessage("tudo bem?"), AIMessage("bom dia!\n\n" + ASK), call("refine_interest", broad=["Tecnologia"], specific=["robôs"]), AIMessage("fechado, robôs.")]))
+    n.llm.chat = lambda role, max_tokens=0: m
+    says(n, "oi")
+    says(n, "bom dia")  # an ordinary question does not count as having asked
+    await drain(n)
+    assert [s[1][0] for s in n.whatsapp.sent] == ["tudo bem?", "bom dia!", ASK] and all("# Temas amplos demais" in str(m.seen[k][0].content) for k in (0, 1))
+    says(n, "robôs")
+    await drain(n)
+    assert "# Temas amplos demais" not in str(m.seen[2][0].content)
+    assert interest.asked(interest.of(n.db, r["id"])) == ["robôs"]

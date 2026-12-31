@@ -64,6 +64,13 @@ def _quiz_result(q: dict, choice: int) -> dict:
     return {"choice": choice, "correct": choice == q["correct_index"], "correct_index": q["correct_index"]}
 
 
+def _quiz_place(article: list[str], q: dict) -> int:
+    """Worked out on every visit, so the stories from before the game followed its fact are right too."""
+    answer = q["options"][q["correct_index"]]
+    at = edition.quiz_place(article, f"{q['before']} {answer} {q['after']}", answer)
+    return len(article) if at is None else at  # at the end, everything was told
+
+
 def _score(n, reader: str) -> dict:
     right, played = n.db.score(reader)
     return {"right": right, "played": played}
@@ -81,7 +88,7 @@ async def read(req: Request, s: dict = Depends(_story)):
             "streak": streak.of(n.db, s["reader"]),
             "tones": await asyncio.to_thread(tones.of_file, n.cfg.media / picture) if picture else None,
             "photos": [{**{k: p[k] for k in ("width", "height", "alt", "credit", "at")}, "src": n.url(p["name"])} for p in d.get("photos", [])],
-            "quiz": q and {"at": q.get("at", 1), "before": q["before"], "after": q["after"], "options": q["options"],
+            "quiz": q and {"at": _quiz_place(d["article"], q), "before": q["before"], "after": q["after"], "options": q["options"],
                            "result": _quiz_result(q, int(played["answer"])) if played else None}}
 
 

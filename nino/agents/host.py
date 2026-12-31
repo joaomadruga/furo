@@ -10,7 +10,9 @@ class Host:
     def __init__(self, llm: LLM):
         self.llm = llm
 
-    async def turn(self, profile: str, text: str) -> HostTurn:
+    async def turn(self, profile: str, text: str, asked: str = "", broad: list[str] = []) -> HostTurn:
+        """`asked` is the question already made about the `broad` subjects, which `text` answers."""
+        before = f"<conversation>\nnino: {asked}\n</conversation>\n<broad>{', '.join(broad)}</broad>\n" if asked else ""
         return await self.llm.structured(
             "agent", prompts.HOST,
-            f"<profile>{profile}</profile>\n<message>{text[:6000]}</message>", HostTurn, 500)
+            f"<profile>{profile}</profile>\n{before}<message>{text[:6000]}</message>", HostTurn, 500)

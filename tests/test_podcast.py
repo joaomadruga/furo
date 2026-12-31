@@ -4,7 +4,7 @@ import httpx
 import pytest
 from test_flows import onboard, reader, says
 
-from nino import interest, stories
+from nino import interest, stories, streak
 from nino import schemas as S
 from nino.flows import edition, podcast
 from nino import language, voice
@@ -159,3 +159,42 @@ async def test_unanswered_question_leaves_with_its_block(n, drain):
     await tap(n, drain, "debate")
     names = [x["name"] for x in json.loads(n.db.one("SELECT data FROM podcasts")["data"])["lines"]]
     assert names == ["Lia", "Rosa", "Davi", "Nina", "Lia", "Davi", "Nina", "Lia", "Nina", "Davi", "Lia", "Rosa", "Davi", "Nina", "Lia"]
+
+
+async def end_of_audio(n, drain):
+    n.whatsapp.sent.clear()
+    n.db.run("UPDATE tasks SET run_after='2000' WHERE kind='audio_game'")
+    await drain(n)
+
+
+@pytest.mark.parametrize("format_", podcast.FORMATS)
+async def test_who_only_listens_gets_the_game_in_the_chat(n, drain, format_):
+    await onboard(n, drain)
+    s = await tap(n, drain, format_)
+    assert not n.db.one("SELECT 1 FROM games WHERE kind='gap'")  # not while the audio plays
+    n.llm.requests.clear()
+    await end_of_audio(n, drain)
+    assert n.whatsapp.kinds() == ["buttons"] and "acabou de ouvir" in n.whatsapp.sent[0][1][0]
+    asked = next(u for _, kind, u in n.llm.requests if kind == "GapStory")
+    assert "Fala número" in asked  # about what was said
+    assert [k for _, k, _ in n.llm.requests].count("Check") == 2 and "Drawing" not in str([k for _, k, _ in n.llm.requests])
+    button = n.whatsapp.sent[0][1][1][0][0]
+    says(n, "x", "button", button=button)
+    await drain(n)
+    assert "Seu placar" in n.whatsapp.sent[-1][1][0] and streak.of(n.db, reader(n)["id"])["days"] == 1
+    await tap(n, drain, format_)  # hearing it again does not bring it back
+    await end_of_audio(n, drain)
+    assert not n.whatsapp.sent
+
+
+async def test_no_game_in_the_chat_for_who_opened_the_page_or_for_heavy_news(n, drain):
+    await onboard(n, drain)
+    s = await tap(n, drain, "news")
+    stories.record_visit(n.db, s["id"], "v", dict(active=3, scroll=10, finished=False, source=False, back=False))
+    await end_of_audio(n, drain)
+    assert not n.whatsapp.sent
+    heavy = n.db.all("SELECT * FROM stories ORDER BY position")[1]
+    n.db.run("UPDATE stories SET data=? WHERE id=?", json.dumps({**json.loads(heavy["data"]), "heavy": True}), heavy["id"])
+    await tap(n, drain, "news", 1)
+    await end_of_audio(n, drain)
+    assert not n.whatsapp.sent

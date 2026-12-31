@@ -20,6 +20,11 @@ MIN_SIGNALS = 3
 MORE_AT, LESS_AT = 1.5, -0.5
 LABEL = {"more": "mais", "keep": "manter", "less": "menos", "avoid": "evitar"}
 RECENT = 12
+# Subjects so wide that a search for them brings anything. nino asks which part of them the person wants.
+BROAD = {slug(x) for x in (
+    "política", "politics", "economia", "economy", "ciência", "science", "ia", "ai", "inteligência artificial", "artificial intelligence", "tecnologia", "technology", "tech",
+    "esporte", "esportes", "sport", "sports", "saúde", "health", "cultura", "culture", "negócios", "business", "mundo", "world", "brasil", "brazil", "ambiente", "meio ambiente",
+    "environment", "educação", "education", "finanças", "finance", "entretenimento", "entertainment", "notícias", "news", "geral", "atualidades", "current events")}
 
 
 @dataclass
@@ -104,6 +109,33 @@ def prefer(db: Database, reader: str, name: str, level: str) -> None:
            reader, slug(name), name, level, iso(now()))
 
 
+async def refine(db: Database, memory: Memory, reader: str, broad: list[str], specific: list[str]) -> None:
+    """The specific subjects take the place of the broad ones in the searches. A broad one goes back to normal: it is not refused."""
+    kept = {slug(s) for s in specific}
+    for name in broad:
+        if slug(name) not in kept:
+            prefer(db, reader, name, "keep")
+            await memory.drop_interest(reader, name)
+    for name in specific:
+        prefer(db, reader, name, "more")
+        await memory.note_interest(reader, name)
+
+
+def broad(interests: list[Interest]) -> list[str]:
+    """What they asked for in words too wide to search, when they asked for nothing more specific."""
+    said = [i.name for i in interests if i.level == "more" and i.explicit]
+    return said if all(slug(x) in BROAD for x in said) else []
+
+
+def unasked(db: Database, reader: str) -> bool:
+    """Whether nino never asked this reader to be more specific. It asks once."""
+    return not db.one("SELECT 1 FROM onboarding WHERE reader=? AND questions>0", reader)
+
+
+def mark_asked(db: Database, reader: str) -> None:
+    db.run("INSERT INTO onboarding(reader,step,questions,started) VALUES(?,'sent',1,?) ON CONFLICT(reader) DO UPDATE SET questions=questions+1", reader, iso(now()))
+
+
 def briefing(interests: list[Interest]) -> str:
     """For the Reporter and the Writer: only what changes the choice of stories."""
     groups = {k: [i.name for i in interests if i.level == k][:12] for k in ("more", "less", "avoid")}
@@ -151,10 +183,11 @@ def _story_file(s: dict) -> str:
             f"- O leitor: {did(s)}\n\n{d['summary']}\n\n" + "\n\n".join(d["article"]) + (f"\n\n## Fatos e citações da fonte\n\n{facts}" if facts else "\n"))
 
 
-def _summary_file(interests: list[Interest], rows: list[dict], streak_note: str) -> str:
+def _summary_file(interests: list[Interest], rows: list[dict], streak_note: str, wide: list[str]) -> str:
     lines = "\n".join(f"- {i.name}: {LABEL[i.level]} ({i.why()})" for i in interests[:30]) or "Ainda não há sinais."
     recent = "\n".join(f"- {s['day']}: {s['data']['headline']} → {did(s)} (/memories{path(s)})" for s in rows[:RECENT]) or "Nenhuma notícia enviada ainda."
-    return f"# Interesses, calculados pelo que a pessoa faz\n\n{lines}\n\n# Últimas notícias enviadas\n\n{recent}\n\n# Streak\n\n{streak_note}\n"
+    ask = f"# Temas amplos demais\n\n{', '.join(wide)}. Ainda não se sabe que parte interessa.\n\n" if wide else ""
+    return f"# Interesses, calculados pelo que a pessoa faz\n\n{lines}\n\n{ask}# Últimas notícias enviadas\n\n{recent}\n\n# Streak\n\n{streak_note}\n"
 
 
 async def refresh(db: Database, memory: Memory, reader: str) -> list[Interest]:
@@ -162,5 +195,5 @@ async def refresh(db: Database, memory: Memory, reader: str) -> list[Interest]:
     rows = stories.activity(db, reader)
     interests = compute(rows, db.all("SELECT * FROM preferences WHERE reader=?", reader))
     await memory.publish(reader, {path(s): (_story_file(s), f"{s['data']['headline']} ({did(s)})") for s in rows}
-                         | {"/interests.md": (_summary_file(interests, rows, streak.note(streak.of(db, reader))), "")})
+                         | {"/interests.md": (_summary_file(interests, rows, streak.note(streak.of(db, reader)), broad(interests) if unasked(db, reader) else []), "")})
     return interests

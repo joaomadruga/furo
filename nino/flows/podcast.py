@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from .. import stories, voice
@@ -145,10 +146,23 @@ async def _write_debate(s: Script) -> None:
     s.add(MODERATOR, tr(*CLOSING))
 
 
-async def _sources(n: "Core", story: dict, format_: str) -> list[Source]:
+def own_source(story: dict) -> Source:
     d = story["data"]
     facts = d.get("facts") or [{"fact": p, "quote": p} for p in d["article"]]
-    own = Source(url=d["url"], outlet=d["outlet"], title=d["headline"], date=story["day"], excerpts=[Excerpt(**f) for f in facts])
+    return Source(url=d["url"], outlet=d["outlet"], title=d["headline"], date=story["day"], excerpts=[Excerpt(**f) for f in facts])
+
+
+def heard(n: "Core", story: dict, format_: str) -> Source | None:
+    """What was said in the recording, to write a game about it."""
+    p = n.db.one("SELECT data FROM podcasts WHERE url=? AND format=? AND language=?", story["data"]["url"], format_, language.current())
+    if not p:
+        return None
+    lines = [x["text"] for x in json.loads(p["data"])["lines"]]
+    return own_source(story).model_copy(update={"excerpts": [Excerpt(fact=t, quote=t) for t in lines]})
+
+
+async def _sources(n: "Core", story: dict, format_: str) -> list[Source]:
+    own = own_source(story)
     if format_ == "news":
         return [own]
     try:  # one page is too little for a debate
@@ -213,6 +227,9 @@ async def _send(n: "Core", reader: dict, story: dict, p: dict) -> None:
     await n.whatsapp.audio(reader["phone"], n.url(p["audio"]))
     await n.show(reader, f"*{story['data']['headline']}*\n{max(1, round(p['seconds'] / 60))} min. {tr(*AI_NOTICE[p['format']])}",
                  [(f["url"], links.lead(f.get("title", ""))) for f in json.loads(p["data"])["sources"]])
+    # by the time it ends: before that, the game would talk over the audio
+    if n.db.enqueue("audio_game", reader["id"], {"story": story["id"], "format": p["format"]}, dedupe=f"audio_game:{story['id']}", after=now() + timedelta(seconds=p["seconds"])):
+        await n.stay_awake(p["seconds"] // 60 + 5)
 
 
 async def choose(n: "Core", reader: dict, story: str) -> None:
