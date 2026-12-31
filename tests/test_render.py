@@ -2,7 +2,7 @@ import re
 from io import BytesIO
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops
 
 from nino.agents.writer import Writer
 from nino.render import ArtworkRejected, Renderer, ready_made
@@ -187,6 +187,14 @@ async def test_the_longest_headlines_of_the_game_have_room(r, before, answer, af
                             (ready_made.gap_reveal(before, answer, after, "Live Science"), [f"{before} {answer} {after}", "Live Science"], (530, 546))):  # right above the source
         pic = await r.render(a.html, a.css, a.size, allowed=[], required=[*texts, "Manchete furada"])
         assert Image.open(BytesIO(pic.jpg)).convert("L").crop((60, clear[0], 860, clear[1])).getextrema()[0] > 110
+
+
+async def test_the_seal_has_room_between_the_longest_source_and_peek(r):
+    a = ready_made.gap_reveal("Polvos dão", "socos", "em peixes", "agenciabrasil.ebc.com.br")
+    plain = (await r.render(a.html, a.css, a.size, allowed=[], required=["Polvos dão socos em peixes", "agenciabrasil.ebc.com.br", "Manchete furada"])).jpg
+    before, after = (Image.open(BytesIO(x)).convert("L") for x in (plain, await r.seal(plain, "365 dias", "de streak")))
+    x0, y0, x1, y1 = ImageChops.difference(before, after).point(lambda v: 255 * (v > 60)).getbbox()
+    assert before.size == after.size and x0 > 590 and x1 <= 890 and y0 > 510 and y1 < 614
 
 
 def test_a_comma_stays_next_to_the_hole():

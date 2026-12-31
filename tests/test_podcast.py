@@ -182,7 +182,7 @@ async def test_who_only_listens_gets_the_game_in_the_chat(n, drain, format_):
     button = n.whatsapp.sent[0][1][1][0][0]
     says(n, "x", "button", button=button)
     await drain(n)
-    assert "Seu placar" in n.whatsapp.sent[-1][1][0] and streak.of(n.db, reader(n)["id"])["days"] == 1
+    assert "🔥 Sua streak começou!" in n.whatsapp.sent[-1][1][0] and streak.of(n.db, reader(n)["id"])["days"] == 1
     await tap(n, drain, format_)  # hearing it again does not bring it back
     await end_of_audio(n, drain)
     assert not n.whatsapp.sent

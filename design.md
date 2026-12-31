@@ -205,7 +205,7 @@ Todas as peças usam os modelos de `nino/render/ready_made.py`; o código render
 
 | Peça | Tamanho | Conteúdo |
 |---|---|---|
-| Manchete furada | 1200 × 628 | O nome do jogo e a manchete com um furo; depois, a mesma manchete com o furo preenchido pela resposta, a foto ou a ilustração, e a fonte |
+| Manchete furada | 1200 × 628 | O nome do jogo e a manchete com um furo; depois, a mesma manchete com o furo preenchido pela resposta, a foto ou a ilustração, e a fonte. Na hora da resposta entra um selo com uma chama e a streak, entre a fonte e o Peek |
 | Capa da notícia | 1190 × 700 (17:10) | A foto da história no furo, ou uma ilustração, com o logo, a manchete e o veículo |
 | Qual é a falsa? | 1080 × 1080, três no carrossel | Rótulo do jogo, letra e manchete. O rótulo é obrigatório nos três: um print nunca pode parecer notícia |
 | Veredito | 1080 × 1080 | A afirmação entre aspas, o sinal, a palavra, o motivo, a fonte e a hora |

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, photos, stories
+from .. import interest, photos, stories, streak
 from ..db import now, iso, new_id
 from ..language import current, tr
 from ..memory import EMPTY_PROFILE, slug
@@ -619,6 +619,15 @@ def _opened_page(n: "Core", story: str) -> bool:
     return bool(n.db.one("SELECT 1 FROM visits WHERE story=?", story))
 
 
+async def _sealed(n: "Core", image: str, text: tuple[str, str]) -> str:
+    """The answer was drawn before anyone played, so the streak of the day goes on top of it now. Without the seal the picture is still good."""
+    try:
+        return n.save_image(await n.render.seal((n.cfg.media / image).read_bytes(), *text))
+    except Exception as ex:
+        log.warning("answer sent without the streak: %s", type(ex).__name__)
+        return image
+
+
 async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
     j = n.db.one("SELECT * FROM games WHERE id=? AND reader=?", id_, reader["id"])
     if not j or not choice.isdigit() or int(choice) > 2:
@@ -634,18 +643,16 @@ async def respond(n: "Core", reader: dict, id_: str, choice: str) -> None:
         return await n.tell(reader, tr("You already answered that one. The first answer counts.", "Essa você já respondeu. Vale a primeira."))
     d, e = json.loads(j["data"]), int(choice)
     correct = e == d["correct_index"]
-    right_before, played_before = n.db.score(reader["id"])
-    score = tr(f"Your score: {right_before + correct} of {played_before + 1}.", f"Seu placar: {right_before + correct} de {played_before + 1}.")
     if j["kind"] == "gap":
-        answer = d["options"][d["correct_index"]]
+        answer, s = d["options"][d["correct_index"]], streak.of(n.db, reader["id"])
         opening = tr("Spot on.", "Na mosca.") if correct else tr(f"Not this time. It was *{answer}*.", f"Não foi dessa vez. Era *{answer}*.")
-        caption, urls = f"{opening}\n\n{d['context']}\n\n{score}", [(d["url"], "")]
-        image = d["images"][1]
+        caption, urls = f"{opening}\n\n{d['context']}\n\n{streak.line(s)}", [(d["url"], "")]
+        image = await _sealed(n, d["images"][1], streak.seal(streak.after(s)))
     else:
         f = d["items"][d["correct_index"]]
         real = "\n".join(f"{LETTERS[i]}: {tr('true', 'verdade')}. {x['context']}" for i, x in enumerate(d["items"]) if not x["fake"])
         opening = tr("You caught the lie.", "Você pegou a mentira.") if correct else tr("That one was true.", "Essa era verdade.")
-        caption = (f"{opening} {ready_made.was_fake(LETTERS[d['correct_index']])}\n{f['context']}\n\n{real}\n\n{score}")
+        caption = (f"{opening} {ready_made.was_fake(LETTERS[d['correct_index']])}\n{f['context']}\n\n{real}")
         urls = [(x["url"], f"{LETTERS[i]}: {x['headline']}") for i, x in sorted(enumerate(d["items"]), key=lambda p: not p[1]["fake"])]
         image = d["images"][3]
     await n.show(reader, caption, urls, n.url(image))

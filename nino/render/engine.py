@@ -17,6 +17,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
+from html import escape
 from pathlib import Path
 
 import nh3
@@ -49,6 +50,8 @@ _SVG = {"viewBox", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "x2", "y1",
 _FORBIDDEN_CSS = re.compile(r"url\s*\(|image-set|@import|@font-face|expression\s*\(|javascript:|\\", re.I)
 
 _CSS_WARNING = "The CSS cannot use url(), @import, @font-face, backslashes or tags. Use only colors, gradients and the kit."
+
+SEAL_RIGHT, SEAL_BOTTOM = 880, 18  # px: in the answer to a "Manchete furada" the source ends at 590 and Peek starts at 890
 
 
 class ArtworkRejected(Exception):
@@ -453,6 +456,33 @@ class Renderer:
         except TimeoutError:
             raise ArtworkRejected(["The drawing took too long to open. Simplify it."]) from None
         return await asyncio.to_thread(trim, png)
+
+    async def seal(self, jpg: bytes, big: str, small: str) -> bytes:
+        """The picture with the seal of the streak: a flame and two short lines. It sits between the source and Peek, over the edge of the photo."""
+        page = ('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:">'
+                f'<style>{_css_base()}html,body{{background:none!important}}'
+                '#seal{position:absolute;left:0;top:0;display:flex;align-items:center;gap:12px;padding:10px 26px 10px 16px;border-radius:32px;background:var(--ink);color:var(--milk);font:600 27px/1 var(--text);white-space:nowrap}'
+                '#seal svg{width:60px;height:74px}#seal b{display:block;font-size:42px;font-weight:700;letter-spacing:-.02em;margin-bottom:5px}</style>'
+                '<div id="seal"><svg viewBox="0 0 60 74"><path fill="#FF5A36" d="M33 2c3 13 23 22 23 43 0 16-11 27-26 27S4 61 4 46c0-11 6-18 11-24 1 6 3 9 7 11C21 21 25 9 33 2z"/>'
+                '<path fill="#FFC23A" d="M32 32c1 8 12 13 12 24 0 9-6 14-14 14s-14-6-14-14c0-6 3-10 6-13 1 3 2 5 5 6-1-7 1-13 5-17z"/></svg>'
+                f'<div><b>{escape(big)}</b>{escape(small)}</div></div>')
+        async with self._slots, asyncio.timeout(20):
+            ctx = await (await self._get_browser()).new_context(viewport={"width": 600, "height": 100}, java_script_enabled=False, offline=True)
+            try:
+                pg = await ctx.new_page()
+                pg.set_default_timeout(10_000)
+                await pg.set_content(page, wait_until="load")
+                await pg.evaluate("document.fonts.ready.then(() => 1)")
+                png = await pg.locator("#seal").screenshot(type="png", omit_background=True, animations="disabled")
+            finally:
+                await ctx.close()
+
+        def put() -> bytes:
+            im, mark, out = Image.open(io.BytesIO(jpg)).convert("RGB"), Image.open(io.BytesIO(png)).convert("RGBA"), io.BytesIO()
+            im.paste(mark, (SEAL_RIGHT - mark.width, im.height - SEAL_BOTTOM - mark.height), mark)
+            im.save(out, "JPEG", quality=92, subsampling=0, optimize=True)
+            return out.getvalue()
+        return await asyncio.to_thread(put)
 
     async def _shoot(self, page: str, W: int, H: int) -> tuple[dict, bytes, Image.Image]:
         browser = await self._get_browser()

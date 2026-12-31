@@ -75,7 +75,11 @@ async def test_answer_games_and_score(n, drain):
     shown = [s[1] for s in n.whatsapp.sent if s[0] == "link"]
     lie, gap = next(a for a in shown if "Você pegou a mentira" in a[0]), next(a for a in shown if "Era *o código*" in a[0])
     assert "aosfatos.org" in lie[1] and lie[3].endswith(".jpg")  # the button goes under the image
-    assert "Seu placar: 1 de 2" in gap[0] and not any("http" in a[0] for a in shown)
+    drawn = json.loads(n.db.one("SELECT data FROM games WHERE kind='gap' AND edition IS NULL")["data"])["images"][1]
+    sent = gap[3].rsplit("/", 1)[1]
+    assert sent != drawn and (n.cfg.media / sent).exists()  # the same picture, now with the seal of the streak
+    assert gap[0].endswith("🔥 Sua streak começou!") and "streak" not in lie[0]
+    assert not any("http" in a[0] or "placar" in a[0] for a in shown)
 
 
 async def test_answer_survives_failed_send(n, drain):

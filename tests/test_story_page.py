@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from PIL import Image
 
-from nino import photos, streak, tones
+from nino import language, photos, streak, tones
 from nino import schemas as S
 from nino.agents.photo_editor import PhotoEditor
 from nino.db import iso, now
@@ -39,6 +39,16 @@ async def test_streak(n):
     assert not streak.of(db, "r")["today"]  # only the Manchete furada
     answer(db, 0)
     assert streak.of(db, "r")["days"] == 3 and "3 dia(s)" in streak.note(streak.of(db, "r"))
+
+
+def test_the_streak_counts_the_answer_of_now():
+    assert [streak.after({"days": d, "today": t}) for d, t in ((0, False), (3, False), (4, True))] == [1, 4, 4]
+    with language.using("pt"):
+        assert streak.seal(1) == ("1 dia", "de streak") and streak.seal(4) == ("4 dias", "de streak")
+        said = [streak.line({"days": d, "past": p, "today": t}) for d, p, t in ((0, 0, False), (3, 0, False), (3, 3, False), (4, 3, False), (4, 0, True))]
+        assert said == ["🔥 Sua streak começou!", "🔥 4 dias seguidos!", "🔥 4 dias, seu recorde!", "🔥 5 dias seguidos!", "🔥 Streak de hoje já garantida!"]
+    with language.using("en"):
+        assert streak.seal(1) == ("1 day", "streak") and streak.line({"days": 3, "past": 0, "today": False}) == "🔥 4 days in a row!"
 
 
 def test_game_comes_right_after_what_it_asks():
