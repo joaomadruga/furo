@@ -18,9 +18,9 @@ from ..memory import EMPTY_PROFILE, slug
 from ..render import ready_made
 from ..render.engine import Picture
 from ..render.photo import Photo, usable
-from ..agents.prompts import HEARD_ASK
+from ..agents import prompts
 from . import podcast
-from ..schemas import FakeStory, GapStory, NewsItem, Source
+from ..schemas import Excerpt, FakeStory, GapStory, NewsItem, Source
 from ..whatsapp import CAROUSEL_BODY_LIMIT
 
 if TYPE_CHECKING:
@@ -266,15 +266,29 @@ def _news_claims(item: NewsItem) -> str:
 
 
 async def _quiz(n: "Core", i: NewsItem, source: Source) -> dict | None:
-    """The quiz is a bonus: a bad one is dropped and the story goes on."""
-    if i.heavy or not i.quiz or not i.quiz.playable() or (await n.checker.check(i.quiz.sentence, source)).result != "supports":
+    """Every story has its game, except the heavy ones. When the one that came with the article is no good, another is written from the article."""
+    if i.heavy:
         return None
-    if quiz_place(i.article, i.quiz.sentence, i.quiz.answer) is None:
-        log.info("game dropped: the article does not tell “%s”", i.quiz.sentence)
+    q = i.quiz
+    if q and q.playable() and quiz_place(i.article, q.sentence, q.answer) is not None and (await n.checker.check(q.sentence, source)).result == "supports":
+        return _game(q.before, q.answer, q.after, q.wrong)
+    log.info("writing another game (%s): %s", "refused" if q else "none came", i.headline)
+    try:
+        told = source.model_copy(update={"title": i.headline, "more": [], "excerpts": [Excerpt(fact=p, quote=p) for p in i.article]})
+        r = await _write_gap(n, [told], prompts.READ_ASK, also=source)
+    except Exception as ex:  # a game is never worth losing the edition
+        log.warning("no game (%s): %s", type(ex).__name__, i.headline)
         return None
-    options = i.quiz.options
+    if not r:
+        log.warning("no game passed the Checker: %s", i.headline)
+        return None
+    return _game(r[0].before, r[0].answer, r[0].after, r[0].wrong)
+
+
+def _game(before: str, answer: str, after: str, wrong: list[str]) -> dict:
+    options = [x.strip() for x in (answer, *wrong)]
     random.shuffle(options)
-    return {"before": i.quiz.before.strip(), "after": i.quiz.after.strip(), "options": options, "correct_index": options.index(i.quiz.answer.strip())}
+    return {"before": before.strip(), "after": after.strip(), "options": options, "correct_index": options.index(answer.strip())}
 
 
 def _words(text: str) -> set[str]:
@@ -592,7 +606,7 @@ async def game_after_audio(n: "Core", reader: dict, story_id: str, format_: str)
         heard = podcast.heard(n, s, format_)
         if not heard:
             return
-        r = await _write_gap(n, [heard], HEARD_ASK, also=podcast.own_source(s))
+        r = await _write_gap(n, [heard], prompts.HEARD_ASK, also=podcast.own_source(s))
         if not r:
             return
         await _save_gap(n, reader["id"], *r, id_=id_, illustrated=False, heard=True)

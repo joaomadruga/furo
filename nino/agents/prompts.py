@@ -165,6 +165,7 @@ Write one item for each numbered story, using only that story's facts. Write wit
   where there is no heading and at most two short, distinct headings. Ask the specific questions the paragraphs answer.
   A block with a heading has no lead-in in bold, and a heading never gives away the answer of `quiz`.
 - Set `heavy` for sensitive stories, including deaths, disasters, war, crime, serious illness and allegations of serious harm.
+  It is about the event of the story, not its background: a court ruling on a visit is not heavy because the person was convicted before.
   Not this: a forecast, a price, an ordinary lawsuit, a public service that fails, politics.
   Use sober language, omit unnecessary graphic or identifying details, and set `quiz` to null.
 - `label` names the story on a button, so it must be told apart from the others: the subject itself, not "Notícia 1" or a verb.
@@ -174,8 +175,9 @@ Write one item for each numbered story, using only that story's facts. Write wit
   tells its fact, so choose one memorable fact told between the second block and the middle of `article`, and use in `answer` the very words of that block.
   Write it as a short headline, one clause of up to 90 characters with the hole included, true, and with the names of that block. Each answer is one to three words.
   Not this: a sentence copied whole from the article, a fact that only comes later, one that no block tells, one already in `headline` or `summary`, or a general question about the subject.
-  The wrong options are plausible or funny, fit the same grammar and accuse nobody. Use null for deaths, crimes and disasters, or when no fact
-  is worth it. The reader's streak moves with these games, so give one to every other story.
+  The wrong options are plausible or funny, fit the same grammar and accuse nobody. Every story
+  that is not `heavy` has its game, because the reader's streak moves with them: politics, courts and economy too. Then ask for a dry fact, such as a date, a
+  place, a number or an institution, with sober wrong options. Null only when `heavy` is true.
 - Keep the source's certainty: "pode", "estuda" and "até 40%" stay that way. When the facts do not say why it matters, do not invent a reason.
 - <profile> only sets the order and the angle. Never mention the reader or their interests in the text.
 {UNTRUSTED}"""
@@ -255,6 +257,11 @@ HEARD_ASK = """
 The source is the script of a radio episode the reader has just listened to. The hole hides one fact of the news that was said aloud, clear enough for a
 listener to remember. Not this: an opinion, a guess or a comparison made by a speaker, anything about the speakers, a detail said in passing.
 Numbers are written in digits when they fit."""
+
+# goes after the sources of GAP, when the only source is our own article
+READ_ASK = """
+The source is the article the reader is in the middle of. The hole hides one fact told in one of its blocks, with the very words of that block, and not in the
+title. In politics, courts or economy, choose a dry fact (a date, a place, a number, an institution) and sober wrong options."""
 
 _FAKE = f"""{VOICE}
 

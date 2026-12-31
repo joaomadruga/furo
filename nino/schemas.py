@@ -207,7 +207,7 @@ class NewsItem(LLMOutput):
     tags: list[str] = Field(max_length=3, description="Specific subjects, lowercase, in the reader's language, 1 to 3 words each.")
     article: list[str] = Field(min_length=1, max_length=16, description="The whole story, one block per item: a paragraph, or one bullet that starts with '- '. 1800 to 2600 characters in total when the facts allow. Only **bold** is allowed.")
     section_headings: list[str | None] | None = Field(default=None, description="Null, or one entry per article paragraph with up to two headings.")
-    quiz: Quiz | None = Field(description="Null when no fact in the article makes a good question.")
+    quiz: Quiz | None = Field(description="The game of this story. Null only when `heavy` is true.")
 
     @field_validator("headline")
     @classmethod

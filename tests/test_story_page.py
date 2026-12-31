@@ -8,6 +8,7 @@ from nino import photos, streak, tones
 from nino import schemas as S
 from nino.agents.photo_editor import PhotoEditor
 from nino.db import iso, now
+from nino.flows import edition
 from nino.flows.edition import quiz_place
 
 
@@ -100,3 +101,13 @@ async def test_headings_follow_the_blocks_that_were_split(n):
     assert i.section_headings == [None, "O que muda?", None, None, "E agora?"]
     long = S.NewsItem.model_validate({**item, "article": ["a\n- b"] * 16})
     assert len(long.article) == 32  # the limit counts what the Writer sent
+
+
+async def test_every_story_has_a_game_unless_it_is_heavy(n):
+    octopus = (await n.writer.news([], "")).items[1]  # the Writer sent none
+    source = S.Source(url="https://a.com/1", outlet="A", title="t", excerpts=[])
+    q = await edition._quiz(n, octopus, source)
+    assert q and q["options"][q["correct_index"]] == "o código"
+    assert await edition._quiz(n, octopus.model_copy(update={"heavy": True}), source) is None
+    n.llm.overrides[S.Check] = lambda u: S.Check(reason="", result="silent")
+    assert await edition._quiz(n, octopus, source) is None  # nothing that the Checker refused
