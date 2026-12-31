@@ -42,7 +42,8 @@ async def test_listen_on_the_card_asks_how(n, drain):
     says(n, "x", "button", button=f"listen:{s['id']}")
     await drain(n)
     assert n.whatsapp.kinds() == ["buttons"]
-    assert n.whatsapp.sent[0][1][1] == [(f"listen:news:{s['id']}", "Ouvir a notícia"), (f"listen:debate:{s['id']}", "Ouvir especialistas")]
+    assert n.whatsapp.sent[0][1][1] == [(f"listen:news:{s['id']}", "Ouvir o resumo"), (f"listen:debate:{s['id']}", "Ouvir o debate")]
+    assert all(x in n.whatsapp.sent[0][1][0] for x in ("Como você quer ouvir?", "*Resumo:*", "*Debate:*"))
 
 
 async def test_audio_offer_reaches_every_story(n, drain):

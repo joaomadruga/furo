@@ -18,7 +18,7 @@ Say what you want to follow. nino brings it every morning, checks what your fami
   <img src="docs/readme/edition.svg" width="49%" alt="Three story cards open one after the other, each with a photo and its source.">
   <img src="docs/readme/check.svg" width="49%" alt="A forwarded message says that cold water causes cancer. nino answers: False, with the source.">
   <img src="docs/readme/play.svg" width="49%" alt="A headline with a hole in it. The reader taps the right word and the streak grows.">
-  <img src="docs/readme/listen.svg" width="49%" alt="A voice message plays. Two hosts tell the story, or experts debate it.">
+  <img src="docs/readme/listen.svg" width="49%" alt="A voice message plays. Two hosts tell the story, or guests debate it.">
 </p>
 
 <sub>The cards are drawn by nino's own renderer. The stories are real; the conversations are examples. The podcast voices are AI, and the message with every episode says so.</sub>

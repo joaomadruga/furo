@@ -240,8 +240,8 @@ async def tiles(r: Renderer) -> None:
     f.save("play.svg")
 
     # 4. the podcast
-    f = tile("listen", 8, "A voice message plays: two AI hosts tell the story, or three specialists debate it.", "clear",
-             "Or just press play.", "Two hosts tell it, or experts debate it.")
+    f = tile("listen", 8, "A voice message plays: two AI hosts tell the story, or three guests debate it.", "clear",
+             "Or just press play.", "Two hosts tell it, or guests debate it.")
     f.add(peek(300, 268, 196), panel(28, 404, 544, 116, 34), f'<circle cx="88" cy="462" r="34" fill="{INK}"/><path d="M79 445v34l28-17z" fill="#fff"/>')
     rnd = random.Random(8)
     for i in range(32):
@@ -250,7 +250,7 @@ async def tiles(r: Renderer) -> None:
         f.css += f".b{i}{{transform-box:fill-box;transform-origin:center;animation:bar .9s {-rnd.random():.2f}s ease-in-out infinite alternate}}"
         f.add(bar % "#C9C8D0", f'<g class="b{i}">{f.show(bar % INK, (.2 + i * .225, 7.7), small=1)}</g>')
     f.css += "@keyframes bar{from{transform:scaleY(.7)}to{transform:scaleY(1.15)}}"
-    for i, s in enumerate(("Hear the story", "Hear the experts")):
+    for i, s in enumerate(("Hear the recap", "Hear the debate")):
         f.add(panel(28 + i * 277, 540, 267, 64, 32), text(161 + i * 277, 581, s, 27, anchor="middle", weight=640))
     f.save("listen.svg")
 

@@ -546,7 +546,7 @@ async def open_story(n: "Core", reader: dict, story: str) -> None:
 async def offer_audio(n: "Core", reader: dict, items: list[dict]) -> None:
     """Opening a page does not count as a message. This tap is what keeps the 24h window open."""
     if len(items) == 1:
-        text, bs = tr(*LISTEN_ONE), [(f"listen:{k}:{items[0]['story']}", tr(*label)) for k, label in podcast.BUTTONS.items()]
+        text, bs = f"{tr(*LISTEN_ONE)}\n\n{tr(*podcast.HOW)}", [(f"listen:{k}:{items[0]['story']}", tr(*label)) for k, label in podcast.BUTTONS.items()]
     else:
         labels = [x["label"].casefold() for x in items]
         text, bs = tr(*LISTEN), [(f"listen:{x['story']}", x["label"] if labels.count(x["label"].casefold()) == 1 else tr(f"Story {k}", f"Notícia {k}"))
