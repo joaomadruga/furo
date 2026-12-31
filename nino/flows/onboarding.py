@@ -207,7 +207,7 @@ async def _finish(n: "Core", reader: dict, subjects: list[str], *, archive: bool
     with n.db.transaction():
         n.db.run("UPDATE onboarding SET step='preparing' WHERE reader=?", id_)
         n.db.run("UPDATE readers SET onboarding_status='done' WHERE id=?", id_)
-        n.request_edition(id_)
+        n.request_edition(id_, first=True)
         schedule_checks(n, id_)
 
 

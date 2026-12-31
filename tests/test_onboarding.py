@@ -1,5 +1,5 @@
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -190,3 +190,18 @@ def test_old_database_gets_the_column(tmp_path):
     c.commit()
     c.close()
     assert Database(tmp_path / "old.db").by_id("a")["onboarding_status"] == "pending"
+
+
+async def test_first_edition_before_the_hour_does_not_replace_the_one_of_the_morning(n, drain, monkeypatch):
+    clock = datetime(2026, 12, 30, 4, 33, tzinfo=timezone.utc)  # 1:33 in São Paulo
+    monkeypatch.setattr("nino.flows.core.now", lambda: clock)
+    monkeypatch.setattr(n, "today", lambda: "2026-12-30")
+    n.cfg.edition_hour = 8
+    r, _ = n.db.reader("5511999990000", "Ana")
+    n.db.run("UPDATE readers SET onboarding_status='done' WHERE id=?", r["id"])
+    assert n.request_edition(r["id"], first=True)
+    await drain(n)
+    assert n.db.one("SELECT day FROM editions")["day"] == "2026-12-29" and n.db.one("SELECT day FROM stories")["day"] == "2026-12-30"
+    assert n.tick()["editions"] == 0
+    clock = datetime(2026, 12, 30, 11, 7, tzinfo=timezone.utc)  # 8:07
+    assert n.tick()["editions"] == 1 and n.tick()["editions"] == 0

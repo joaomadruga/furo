@@ -354,7 +354,7 @@ async def make(n: "Core", reader: dict, day: str) -> None:
         data = await create_news(n, id_)
         with n.db.transaction():
             n.db.run("UPDATE editions SET data=? WHERE id=?", json.dumps(data, ensure_ascii=False), row["id"])  # type: ignore[index]
-            stories.save(n.db, id_, row["id"], day, data["items"])  # type: ignore[index]
+            stories.save(n.db, id_, row["id"], max(day, n.today()), data["items"])  # type: ignore[index]  # the readers see the real date
     async with n.lock(id_):
         await present(n, reader, row["id"])
 

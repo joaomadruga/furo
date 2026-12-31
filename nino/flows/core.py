@@ -75,8 +75,13 @@ class Core:
     def url(self, name: str) -> str:
         return f"{self.cfg.public_url.rstrip('/')}/media/{name}"
 
-    def request_edition(self, reader: str) -> bool:
-        ok = self.db.enqueue("edition", reader, {"day": self.today()}, dedupe=f"edition:{reader}:{self.today()}")
+    def request_edition(self, reader: str, first: bool = False) -> bool:
+        """The first one goes out as soon as somebody arrives. Before the hour of the edition it belongs to the day before, so it does not
+        take the place of the one of that morning."""
+        day, local = self.today(), now().astimezone(ZoneInfo(self.cfg.timezone))
+        if first and local.hour < self.cfg.edition_hour:
+            day = (local.date() - timedelta(days=1)).isoformat()
+        ok = self.db.enqueue("edition", reader, {"day": day}, dedupe=f"edition:{reader}:{day}")
         self.wake.set()
         return ok
 
