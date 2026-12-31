@@ -29,19 +29,29 @@ INVITATION_BUTTONS = [("hi:start", ("Let's go", "Vamos")), ("hi:no", ("It wasn't
 ALREADY = ("I am already here. Your news comes in the morning, and you can call me anytime.", "Já estou por aqui. Suas notícias chegam de manhã, e você pode me chamar quando quiser.")
 
 
+def _coded(raw: str) -> bool:
+    """Written with a country code. Contacts copied from other apps may start with an invisible mark."""
+    return bool(re.match(r"[^\d+]*(\+|00)", raw))
+
+
 def mobile(raw: str) -> str | None:
-    """A Brazilian mobile number as 55 + area code + 9 digits, or None."""
-    d = "".join(c for c in raw if c.isdigit())
-    if len(d) == 13 and d.startswith("55"):
+    """A Brazilian mobile number as 55 + area code + 9 digits, or None. The site has the same rules in web/lib/phone.ts."""
+    digits = "".join(c for c in raw if c.isdigit())
+    d = digits.removeprefix("00")
+    if _coded(raw) and d.startswith("55"):
+        d = d[2:]
+    while len(d) > 11 and d.startswith("55"):  # +55 typed over a number that already had it
         d = d[2:]
     d = d.removeprefix("0")
+    if len(digits) > len(d) + 1 and re.fullmatch(r"[1-9]{2}[6-9]\d{7}", d):  # with +55, but as WhatsApp shows it: without the ninth digit
+        d = f"{d[:2]}9{d[2:]}"
     return f"55{d}" if re.fullmatch(r"[1-9]{2}9\d{8}", d) else None
 
 
 def anywhere(raw: str) -> str | None:
     """Someone who will write first can be from any country, if the number says which one: +1 415 555 0123."""
-    d = "".join(c for c in raw if c.isdigit())
-    if raw.strip().startswith("+") and not d.startswith("55"):
+    d = "".join(c for c in raw if c.isdigit()).removeprefix("00")
+    if _coded(raw) and not d.startswith("55"):
         return d if re.fullmatch(r"[1-9]\d{7,14}", d) else None
     return mobile(raw)
 

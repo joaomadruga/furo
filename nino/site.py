@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import time
 from typing import Literal
 
@@ -15,6 +16,8 @@ from . import leads, stories, streak, tones
 from .db import iso, new_id, now
 from .flows import edition, signup
 from .transcribe import FILE
+
+log = logging.getLogger(__name__)
 
 
 class Visit(BaseModel):
@@ -174,6 +177,8 @@ async def sign_up(s: Signup, req: Request):
 async def lead(l: Lead, req: Request):
     """Phone and interests, before the first message. `seal` goes, unseen, in the text the person sends."""
     n, phone = req.app.state.n, signup.anywhere(l.phone)
+    if not phone:
+        log.info("lead refused: %d digits, %s country code", sum(c.isdigit() for c in l.phone), "with" if "+" in l.phone else "without")  # never the number
     if not phone or not l.about.strip():
         raise HTTPException(422)
     if _too_many(req.app.state.leads, l.source):

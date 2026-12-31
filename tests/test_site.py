@@ -235,7 +235,12 @@ def test_challenge_is_made_only_when_opened(cli):
 def test_mobile():
     for raw in ("(83) 99999-0000", "+55 83 99999-0000", "083999990000", "5583999990000"):
         assert signup.mobile(raw) == "5583999990000"
-    for raw in ("", "99999-0000", "(83) 3333-0000", "+1 415 555 0100", "00 99999-0000"):
+    # the ways of writing +55 that used to be refused: without the ninth digit, with a zero, twice, with 00, copied with an invisible mark
+    for raw in ("+55 83 9999-0000", "558399990000", "+55 083 99999-0000", "+55 +55 83 99999-0000", "0055 83 99999-0000", "\u202a+55 83 99999-0000\u202c"):
+        assert signup.mobile(raw) == signup.anywhere(raw) == "5583999990000"
+    assert signup.mobile("+55 55 99999-0000") == signup.mobile("(55) 99999-0000") == "5555999990000"  # 55 is also an area code
+    assert signup.anywhere("+1 917 555 0123") == signup.anywhere("001 917 555 0123") == "19175550123"
+    for raw in ("", "99999-0000", "+55 99999-0000", "+55 83 3333-0000", "917 555 0123", "(83) 3333-0000", "+1 415 555 0100", "00 99999-0000"):
         assert signup.mobile(raw) is None
 
 

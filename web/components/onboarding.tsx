@@ -4,15 +4,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import styles from "@/app/landing.module.css";
 import { listen, type Recording } from "@/lib/microphone";
 import { landing, type Problem } from "@/lib/landing";
+import { abroad, isMobile, national, whole } from "@/lib/phone";
 import { feel, stage, type Step } from "@/lib/stage";
 import type { Language } from "@/lib/texts";
 
-const digits = (s: string) => s.replace(/\D/g, "").replace(/^55(?=\d{10,})/, "").replace(/^0/, "").slice(0, 11);
-const isMobile = (d: string) => /^[1-9]{2}9\d{8}$/.test(d);
+const digits = (s: string) => national(s).slice(0, 11);
 const pretty = (d: string) => (d.length < 3 ? d : `(${d.slice(0, 2)}) ${d.length < 8 ? d.slice(2) : `${d.slice(2, 7)}-${d.slice(7)}`}`);
-/** Without a country code the number is Brazilian. With one, it can be from anywhere. */
-const abroad = (s: string) => s.trim().startsWith("+");
-const complete = (s: string) => { const d = s.replace(/\D/g, ""); return abroad(s) && !d.startsWith("55") ? /^[1-9]\d{7,14}$/.test(d) : isMobile(digits(s)); };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const LONGEST = 60;
 
@@ -60,11 +57,11 @@ export function Onboarding({ language, settled }: { language: Language; settled:
     setPhone(abroad(value) ? value.replace(/[^\d+ ()-]/g, "") : d.length < before || (language === "en" && !isMobile(d)) ? value : pretty(d)); setError("");
     stage.sun = d.length / 11;
     if (d.length > before) stage.push = d.length === 11 ? .55 : .2;
-    if (complete(value)) feel("happy", 1100);
+    if (whole(value, language)) feel("happy", 1100);
   }
   function leavePhone(e: FormEvent) {
     e.preventDefault();
-    if (!complete(phone)) return wrong("number");
+    if (!whole(phone, language)) return wrong("number");
     stage.sun = 1; go("talk");
     setTimeout(() => { stage.push = 1; }, 240); // the number has just reached Peek
   }
@@ -101,18 +98,19 @@ export function Onboarding({ language, settled }: { language: Language; settled:
     if (about.trim().length < 2) return wrong("empty");
     setBusy(true); setError("");
     try {
-      setSaved(await post<Saved>("/api/leads", JSON.stringify({ phone, about, language })));
+      setSaved(await post<Saved>("/api/leads", JSON.stringify({ phone: whole(phone, language) ?? phone, about, language })));
       go("done"); stage.push = 1;
     } catch (ex) {
       const status = ex instanceof Refused ? ex.status : 0;
-      wrong(status === 429 ? "wait" : "unsaved");
+      if (status === 422) go("phone", "number"); // the server refused the number: show it where it can be fixed
+      else wrong(status === 429 ? "wait" : "unsaved");
     }
     setBusy(false);
   }
   async function invite() {
     setInvited("calling");
     try {
-      const { status } = await post<{ status: string }>("/api/signup", JSON.stringify({ phone }));
+      const { status } = await post<{ status: string }>("/api/signup", JSON.stringify({ phone: whole(phone, language) ?? phone }));
       setInvited(status === "sent" ? "sent" : "failed");
     } catch { setInvited("failed"); }
   }
@@ -129,7 +127,7 @@ export function Onboarding({ language, settled }: { language: Language; settled:
           <h1>{t.headline.split(" ").map((w, i) => <span key={i} style={settled ? { animation: "none" } : { animationDelay: `${1500 + i * 35}ms` }}>{w} </span>)}</h1>
           <p className={styles.sub}>{t.sub}</p>
           <div className={styles.field}>
-            <input id="phone" type="tel" inputMode="tel" autoComplete={language === "pt" ? "tel-national" : "tel"} aria-label={t.phone} placeholder={t.example} maxLength={24} data-focus
+            <input id="phone" type="tel" inputMode="tel" autoComplete={language === "pt" ? "tel-national" : "tel"} aria-label={t.phone} placeholder={t.example} maxLength={32} data-focus
               value={phone} onChange={(e) => type(e.target.value)} onFocus={(e) => { stage.watching = e.target; }} onBlur={() => { stage.watching = null; }} aria-invalid={!!error && step === "phone"} />
             <button>{t.start}</button>
           </div>
