@@ -20,6 +20,7 @@ MIN_SIGNALS = 3
 MORE_AT, LESS_AT = 1.5, -0.5
 LABEL = {"more": "mais", "keep": "manter", "less": "menos", "avoid": "evitar"}
 RECENT = 12
+SEARCHED = 4  # subjects with a search of their own in each edition
 # Subjects so wide that a search for them brings anything. nino asks which part of them the person wants.
 BROAD = {slug(x) for x in (
     "política", "politics", "economia", "economy", "ciência", "science", "ia", "ai", "inteligência artificial", "artificial intelligence", "tecnologia", "technology", "tech",
@@ -142,9 +143,12 @@ def briefing(interests: list[Interest]) -> str:
     return "\n".join(f"- {LABEL[k]}: {', '.join(v)}" for k, v in groups.items() if v)
 
 
-def asked(interests: list[Interest]) -> list[str]:
-    """The subjects to look for, those they named themselves first."""
-    return [i.name for i in sorted((i for i in interests if i.level == "more"), key=lambda i: not i.explicit)][:8]
+def asked(interests: list[Interest], turn: int = 0) -> list[str]:
+    """The subjects to look for, those they named themselves first. An edition searches for the first SEARCHED, so when they named
+    more than that, each `turn` starts from the next ones."""
+    said, seen = ([i.name for i in interests if i.level == "more" and i.explicit is x] for x in (True, False))
+    k = turn * SEARCHED % len(said) if len(said) > SEARCHED else 0
+    return [*said[k:], *said[:k], *seen][:max(8, len(said))]
 
 
 def avoided(interests: list[Interest]) -> set[str]:

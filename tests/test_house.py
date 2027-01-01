@@ -149,6 +149,14 @@ async def test_what_the_reader_asked_for_beats_the_front_page():
     assert await edition() == [found[0], house[0], house[1]]  # a thin day is completed with the house
     llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[] if "<asked>" in u else [S.NewsPick(index=i, asked=-1) for i in range(3)])
     assert await edition() == house  # nothing on those subjects: the top stories, never an empty edition
+    w.pages |= {"https://small.net/1": PAGE}
+
+    async def both(query, **k):
+        return [Hit(u, u, "") for u in [*found[:2], "https://small.net/1"]]
+    w.search = both
+    llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[S.NewsPick(index=0, asked=1)] if "small.net" in u else [S.NewsPick(index=i, asked=k) for i, k in ((0, -1), (3, 0), (4, 1))])
+    assert await edition() == [found[0], found[1], "https://small.net/1"]  # two are not enough: a smaller outlet on their subjects beats the front page
+    w.search = search
     pick((0, 9), (1, -5), (99, 0))
     assert await edition() == house[:2]  # numbers that do not exist count as nothing
 

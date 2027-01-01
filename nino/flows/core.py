@@ -42,6 +42,8 @@ from . import edition, fact_check, group, onboarding, podcast
 
 log = logging.getLogger(__name__)
 PAUSE = 1.5  # seconds between two messages: WhatsApp may swap messages sent together
+MORE_A_DAY = 3  # extra editions: each one costs as much as the one of the day
+
 
 class Core:
     def __init__(self, cfg: Config, db: Database, memory: Memory, llm: LLM, web: News, whatsapp: WhatsApp, render: Renderer, voice: Voice, groups: Groups | None = None, community: Community | None = None, ears: Ears | None = None):
@@ -85,6 +87,20 @@ class Core:
         ok = self.db.enqueue("edition", reader, {"day": day}, dedupe=f"edition:{reader}:{day}")
         self.wake.set()
         return ok
+
+    def request_more(self, reader: str, subjects: list[str]) -> str:
+        """Another edition right now, for who asked. Returns what is true, for the agent to say: making, edition (the one of the day is still to come), busy or limit."""
+        day = self.today()
+        if self.request_edition(reader):
+            return "edition"
+        if self.db.one("SELECT 1 FROM tasks WHERE reader=? AND kind IN ('edition','more_news') AND status IN ('pending','running')", reader):
+            return "busy"
+        k = self.db.one("SELECT COUNT(*) c FROM tasks WHERE reader=? AND kind='more_news' AND json_extract(data,'$.day') LIKE ?", reader, f"{day}#%")["c"]  # type: ignore[index]
+        if k >= MORE_A_DAY:
+            return "limit"
+        self.db.enqueue("more_news", reader, {"day": f"{day}#{k + 1}", "subjects": subjects}, dedupe=f"more:{reader}:{day}:{k + 1}")
+        self.wake.set()
+        return "making"
 
     async def stay_awake(self, minutes: int) -> None:
         await keep_sprite_awake(minutes)
@@ -210,6 +226,8 @@ class Core:
             await self.archivist.archive(reader["id"])
         elif t["kind"] == "edition":
             await edition.make(self, reader, d["day"])
+        elif t["kind"] == "more_news":
+            await edition.make_more(self, reader, d["day"], d["subjects"])
         elif t["kind"] == "game":
             await edition.single_game(self, reader, d["kind"])
         elif t["kind"] == "challenge":
@@ -230,6 +248,7 @@ class Core:
                   "check_claim": ("I could not check that one now. Forward it again in a while.", "Não consegui apurar essa agora. Me encaminhe de novo daqui a pouco."),
                   "game": ("The game did not work out this time. Try again in a while.", "O jogo não saiu desta vez. Tente de novo daqui a pouco."),
                   "podcast": ("The audio did not work out this time. Tap the button again in a while.", "O áudio não saiu desta vez. Toque no botão de novo daqui a pouco."),
+                  "more_news": edition.NO_MORE,
                   "edition": ("No edition today: I found no story that passed the check. Back tomorrow.",
                               "A edição de hoje não saiu: não achei notícia que passasse na checagem. Amanhã eu volto.")}
         reader = self.db.by_id(t["reader"]) if t["reader"] else None

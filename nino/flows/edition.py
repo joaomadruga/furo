@@ -32,8 +32,12 @@ LETTERS = "ABC"
 NEWS_TEXT = ("*Your news today.*", "*Suas notícias de hoje.*")
 LISTEN = ("Rather listen? Tap one.", "Prefere ouvir? Toque em uma.")
 LISTEN_ONE = ("Rather listen?", "Prefere ouvir?")
+MORE_TEXT = ("*More news for you.*", "*Mais notícias para você.*")
+NO_MORE = ("I looked for more and found nothing new today that passed the check. Tomorrow I look again.", "Procurei mais e não achei nada novo hoje que passasse na checagem. Amanhã procuro de novo.")
 NEWS_CTA = ("See more", "Ver mais")
 MAX_NEWS = 3
+FIRST, SPARE = 4, 2  # stories written at first, and those kept for when the Checker refuses some
+SENT_DAYS = 7  # an event is not news for longer than this (Reporter.MAX_AGE)
 COVER_LIGHTS = ["first-light", "clear", "blossom"]
 GAME_EVERY = 3
 EXPLORE = "Bring something new today: one story from a subject that is not listed here."
@@ -55,15 +59,29 @@ async def _brief(n: "Core", reader: str, interests: list[interest.Interest], exp
 
 def _explores(n: "Core", reader: str) -> bool:
     """One new subject in three of every four editions of three stories: about one story in four. Never in the first one, right after they said what they want."""
-    return n.db.one("SELECT COUNT(*) c FROM editions WHERE reader=? AND status='sent'", reader)["c"] % 4 != 0  # type: ignore[index]
+    return _count(n, reader) % 4 != 0
 
 
-async def _sources(n: "Core", reader: str) -> list[Source]:
+def _count(n: "Core", reader: str, extra: bool = False) -> int:
+    """Editions sent. Those that were asked for on top of the one of the day have a # in the day."""
+    return n.db.one("SELECT COUNT(*) c FROM editions WHERE reader=? AND status='sent'" + ("" if extra else " AND day NOT LIKE '%#%'"), reader)["c"]  # type: ignore[index]
+
+
+def _received(n: "Core", reader: str) -> list[str]:
+    """What they already got in this chat. Another outlet tells the same event at another address, so the headlines go to the Reporter."""
+    rows = n.db.all("SELECT json_extract(data,'$.headline') h, json_extract(data,'$.summary') s FROM stories WHERE reader=? AND created>=? ORDER BY created DESC LIMIT 40",
+                    reader, iso(now() - timedelta(days=SENT_DAYS)))
+    return [f"{r['h']}. {r['s']}" for r in rows]
+
+
+async def _sources(n: "Core", reader: str, spare: int = 0, subjects: list[str] | None = None) -> list[Source]:
+    """`subjects` is for who asked for more right now: only stories about them."""
     seen = {v["url"] for v in n.db.all("SELECT url FROM seen WHERE reader=?", reader)}
     interests = await interest.refresh(n.db, n.memory, reader)
-    explore = bool(interests) and _explores(n, reader)
+    explore = subjects is None and bool(interests) and _explores(n, reader)
+    asked = subjects or interest.asked(interests, _count(n, reader, extra=True))
     sources = await n.reporter.of_the_day(await _brief(n, reader, interests, explore), seen, today=date.fromisoformat(n.today()),
-                                          asked=interest.asked(interests), explore=explore)
+                                          asked=asked, explore=explore, sent=_received(n, reader), spare=spare, strict=bool(subjects is not None and asked))
     if not sources:
         raise NoStory("no story with a verified fact")
     return sources
@@ -361,11 +379,15 @@ async def _covers(n: "Core", news: list[tuple[NewsItem, Source]]) -> list[Pictur
     return list(await asyncio.gather(*(one(k, i, f) for k, (i, f) in enumerate(news))))
 
 
-async def create_news(n: "Core", reader: str) -> dict:
-    sources = list(await asyncio.gather(*(n.reporter.deepen(f) for f in await _sources(n, reader))))
+async def create_news(n: "Core", reader: str, subjects: list[str] | None = None) -> dict:
+    found = await _sources(n, reader, SPARE, subjects)
     interests = interest.of(n.db, reader)
     known = [i.name for i in interests][:40]
-    news = await _write_news(n, sources, await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE, known, interest.avoided(interests))
+    profile, news = await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE, []
+    for part in (found[:FIRST], found[FIRST:]):
+        if part and len(news) < min(MAX_NEWS, len(found)):
+            sources = list(await asyncio.gather(*(n.reporter.deepen(f) for f in part)))
+            news = [*news, *await _write_news(n, sources, profile, known, interest.avoided(interests))][:MAX_NEWS]
     if not news:
         raise NoStory("no news passed the Checker")
     pics, quizzes, shots = await asyncio.gather(_covers(n, news), asyncio.gather(*(_quiz(n, i, f) for i, f in news)), asyncio.gather(*(_photos(n, i, f) for i, f in news)))
@@ -377,8 +399,8 @@ async def create_news(n: "Core", reader: str) -> dict:
                        "also": [{"outlet": s.outlet, "url": s.url} for s in f.more]} for (i, f), p, q, ph in zip(news, pics, quizzes, shots)]}
 
 
-async def make(n: "Core", reader: dict, day: str) -> None:
-    """Safe to repeat: what was already created or sent is not redone."""
+async def make(n: "Core", reader: dict, day: str, subjects: list[str] | None = None) -> None:
+    """Safe to repeat: what was already created or sent is not redone. `subjects` is for an extra edition, asked for in the conversation."""
     id_ = reader["id"]
     await n.memory.ensure(id_)
     n.db.run("INSERT OR IGNORE INTO editions(id,reader,day,status,created) VALUES(?,?,?,?,?)", new_id(), id_, day, "making", iso(now()))
@@ -386,12 +408,19 @@ async def make(n: "Core", reader: dict, day: str) -> None:
     if row["status"] != "making":  # type: ignore[index]
         return
     if not row["data"]:  # type: ignore[index]
-        data = await create_news(n, id_)
+        data = await create_news(n, id_, subjects)
         with n.db.transaction():
             n.db.run("UPDATE editions SET data=? WHERE id=?", json.dumps(data, ensure_ascii=False), row["id"])  # type: ignore[index]
-            stories.save(n.db, id_, row["id"], max(day, n.today()), data["items"])  # type: ignore[index]  # the readers see the real date
+            stories.save(n.db, id_, row["id"], max(day[:10], n.today()), data["items"])  # type: ignore[index]  # the readers see the real date
     async with n.lock(id_):
-        await present(n, reader, row["id"])
+        await (send_news if "#" in day else present)(n, reader, row["id"])  # type: ignore[index]  # who asked for more waits for no game
+
+
+async def make_more(n: "Core", reader: dict, day: str, subjects: list[str]) -> None:
+    try:
+        await make(n, reader, day, subjects)
+    except NoStory:  # searching again in a minute finds the same
+        await n.tell(reader, tr(*NO_MORE))
 
 
 def _played(n: "Core", reader: str, day: str) -> bool:
@@ -464,9 +493,10 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     items, phone = json.loads(row["data"])["items"], reader["phone"]
     sent = {s["id"] for s in n.db.all("SELECT id FROM stories WHERE edition=? AND sent IS NOT NULL", id_)}
     pending = [x for x in items if x["story"] not in sent]
-    window_open = n.db.window_open(reader["id"])
+    window_open, extra = n.db.window_open(reader["id"]), "#" in row["day"]
+    title = tr(*(MORE_TEXT if extra else NEWS_TEXT))
     if window_open:
-        await _send_news_cards(n, phone, pending, id_)
+        await _send_news_cards(n, phone, pending, id_, title)
     elif pending:
         if row["status"] == "held":
             return
@@ -485,7 +515,7 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     listing = "\n\n".join(f"*{x['headline']}*\n{x['summary']}\n{tr('Source', 'Fonte')}: {x['outlet']}, {page(n, x)}" for x in items)
     with n.db.transaction():
         n.db.run("UPDATE editions SET status='sent' WHERE id=?", id_)
-        n.db.say(reader["id"], "nino", f"{tr(*NEWS_TEXT)}\n\n{listing}")
+        n.db.say(reader["id"], "nino", f"{title}\n\n{listing}")
         first = n.db.run("UPDATE onboarding SET step='sent' WHERE reader=? AND step='preparing'", reader["id"]).rowcount
         if first:
             n.db.enqueue("welcome_read", reader["id"], {"edition": id_}, after=now() + timedelta(hours=2),
@@ -493,7 +523,7 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     if not window_open:
         return
     played = n.db.one("SELECT 1 FROM games WHERE edition=? AND kind='fake' AND sent IS NOT NULL", id_)
-    if first or played or not await _maybe_invite(n, reader):
+    if first or played or extra or not await _maybe_invite(n, reader):
         try:
             await offer_audio(n, reader, items)
         except httpx.HTTPError as ex:  # the news already went out
@@ -506,12 +536,12 @@ def _hold_news(n: "Core", reader: str, edition: str) -> None:
         n.db.run("UPDATE editions SET status='held' WHERE id=?", edition)
 
 
-async def _send_news_cards(n: "Core", phone: str, items: list[dict], edition: str) -> None:
+async def _send_news_cards(n: "Core", phone: str, items: list[dict], edition: str, title: str) -> None:
     cards = [{"image": n.url(x["image"]), "text": f"*{x['headline']}*\n{x['summary']}",
               **read_button(page(n, x))} for x in items]
     if len(cards) > 1 and all(len(c["text"]) <= CAROUSEL_BODY_LIMIT for c in cards):
         try:
-            await n.whatsapp.carousel(phone, tr(*NEWS_TEXT), cards)
+            await n.whatsapp.carousel(phone, title, cards)
         except httpx.HTTPStatusError as ex:
             if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
                 raise
@@ -572,7 +602,7 @@ async def react(n: "Core", reader: dict, story: str, value: str) -> None:
 
 async def _maybe_invite(n: "Core", reader: dict) -> bool:
     """Now and then, and only an invitation: nothing is made until they accept."""
-    count = n.db.one("SELECT COUNT(*) c FROM editions WHERE reader=? AND status='sent'", reader["id"])["c"]  # type: ignore[index]
+    count = _count(n, reader["id"])
     if count % GAME_EVERY:
         return False
     kind, name = (("fake", tr(*ready_made.FAKE)), ("gap", tr(*ready_made.GAP)))[count // GAME_EVERY % 2]

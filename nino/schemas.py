@@ -52,6 +52,7 @@ class Selection(LLMOutput):
 class NewsPick(LLMOutput):
     index: int = Field(description="Index of the chosen result.")
     asked: int = Field(description="Number of the subject in <asked> that this story is about. -1 when it is about none of them.")
+    repeats: bool = Field(default=False, description="True when <sent> already has this same event, even from another outlet or in other words. False when there is no <sent>.")
 
 
 class NewsSelection(LLMOutput):

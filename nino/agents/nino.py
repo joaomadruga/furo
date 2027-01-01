@@ -17,6 +17,9 @@ from .. import interest, language, streak
 from ..memory import namespace, slug
 from . import prompts
 
+EVERYTHING = {"todos", "todas", "tudo", "todos-esses", "todas-essas", "all", "everything", "all-of-them"}  # an answer, not a subject
+
+
 @dataclass
 class Context:
     reader: str
@@ -54,7 +57,24 @@ async def send_game(kind: Literal["gap", "fake"], runtime: ToolRuntime[Context])
 async def send_edition(runtime: ToolRuntime[Context]) -> str:
     """Send today's edition: the news of the day for this reader."""
     c = runtime.context
-    return "It is on its way." if c.core.request_edition(c.reader) else "Today's edition was already requested or sent."
+    return "It is on its way." if c.core.request_edition(c.reader) else "Today's edition was already requested or sent. For other news now, use send_more_news."
+
+
+@tool
+async def send_more_news(subjects: list[str], runtime: ToolRuntime[Context]) -> str:
+    """Make and send another set of news right now, besides today's edition, with stories this reader has not received.
+    subjects: what they want to read about now, in their language, 1 to 5 words each, clear without the conversation. Empty to use everything they follow."""
+    c = runtime.context
+    return {"making": "It is being made and arrives by itself in a few minutes. It brings only what passes the check, so do not promise how many stories or which.",
+            "edition": "Today's edition had not been sent: it is being made now and arrives in a few minutes.",
+            "busy": "News for this reader is already being made and arrives in a few minutes. Nothing else was requested.",
+            "limit": "Not sent: this reader already got all the extra news of today. The next one is tomorrow's edition.",
+            }[c.core.request_more(c.reader, [" ".join(s.split())[:60] for s in subjects if s.strip()][:8])]
+
+
+def _looking_for(c: Context) -> str:
+    """What is really saved, so that the answer promises nothing else."""
+    return f"Saved for the next editions, not for now. They look for: {', '.join(interest.asked(interest.of(c.core.db, c.reader))) or 'nothing in particular'}."
 
 
 @tool
@@ -65,20 +85,21 @@ async def set_interest(subject: str, level: Literal["more", "less", "avoid", "ke
     c = runtime.context
     interest.prefer(c.core.db, c.reader, subject, level)
     if level == "more" and slug(subject) in interest.BROAD:
-        return "Saved. It applies from the next edition. This subject is broad: unless they already said which part of it they want, ask it now, in one short question."
-    return "Saved. It applies from the next edition."
+        return f"{_looking_for(c)} This subject is broad: unless they already said which part of it they want, ask it now, in one short question."
+    return _looking_for(c)
 
 
 @tool
 async def refine_interest(broad: list[str], specific: list[str], runtime: ToolRuntime[Context]) -> str:
     """Replace subjects that are too broad with the specific ones the reader just told you. The next searches look for the specific ones.
-    broad: the subjects being replaced, with the names they have in interests.md.
-    specific: 1 to 3 subjects the reader named, in their language, 1 to 5 words each, clear without the conversation ("chips de IA", not "chips")."""
-    c, specific = runtime.context, [s for s in specific if s.strip()][:3]
+    broad: only the subjects this answer narrowed, with the names they have in interests.md. Asked for "IA e ciência" and then chose "chips e robôs": IA is replaced, ciência stays out of this list.
+    specific: every subject the reader chose, up to 8, in their language, 1 to 5 words each, clear without the conversation ("chips de IA", not "chips").
+    "todos esses" means each path you offered, by name. Without paths on offer there is nothing to refine: do not call this."""
+    c, specific = runtime.context, [s for s in specific if s.strip() and slug(s) not in EVERYTHING][:8]
     if not specific:
-        return "Nothing changed: no specific subject was given."
+        return "Nothing changed: no specific subject was given. Name each one."
     await interest.refine(c.core.db, c.core.memory, c.reader, broad, specific)
-    return "Saved. It applies from the next edition."
+    return _looking_for(c)
 
 
 @tool
@@ -102,7 +123,7 @@ def create_nino(model: Any, store: Any) -> Any:
     """Its prompt carries the current language, so there is one agent per language."""
     return create_deep_agent(
         model=model,
-        tools=[search_news, check_claim, send_game, send_edition, set_interest, refine_interest, set_language, get_score],
+        tools=[search_news, check_claim, send_game, send_edition, send_more_news, set_interest, refine_interest, set_language, get_score],
         system_prompt=language.prompt(prompts.NINO),
         context_schema=Context,
         backend=CompositeBackend(default=StateBackend(), routes={

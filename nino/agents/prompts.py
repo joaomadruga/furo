@@ -78,6 +78,9 @@ never choose "evitar". When it asks for something new, put one strong story from
 <asked>, when present, numbers the subjects the reader wants. Look for stories about them first, and cover different ones.
 `asked` is the number of the subject the event itself is about. AI: a new model, a study on chatbots, a rule for algorithms. Not this: a company that
 also uses AI, a story that only mentions the word, big news of the day on something else. When you hesitate, it is -1.
+<sent>, when present, lists what this reader already received. For each pick, look there first: `repeats` is true when it is the same event, as in
+"Quênia vence a São Silvestre" and "Quenianos levam a São Silvestre 2026". It is false for a new event on the same subject: a decision after the request, a vote after the debate.
+Put the stories that do not repeat first.
 A big story of the day does not replace one the reader asked for.
 Do not choose: opinion, listicles, ads, round-ups that join several stories ("um giro pelas notícias"), looks back at the year, unconfirmed rumors, stock tips, crimes, personal tragedies.
 Return fewer indexes than asked, or none, when the rest is weak. {UNTRUSTED}"""
@@ -145,7 +148,8 @@ NEWS = f"""You edit nino's news. Write in plain, precise language with conventio
 You write today's edition for one reader. Each story is a card on WhatsApp, and a page of ours where the whole story is told.
 Write one item for each numbered story, using only that story's facts. Write without URLs; code adds the source links. Only `article` may use **bold**.
 - `headline` says what happened, with the subject and the verb, in as few words as a front page would use. It stands beside
-  the photo in large type, so every spare word shrinks it. Not this: a teaser, a question, or a pun that hides the news.
+  the photo in large type, so every spare word shrinks it.
+  It tells the main event of the story, the one in its title, not a side number from the same page. Not this: a teaser, a question, or a pun that hides the news.
 - `summary` completes the headline in one sentence with the most useful concrete detail: who is affected, how much, where,
   or when it takes effect. Together they tell the main fact without opening the page. Keep attribution in the summary when
   it changes the meaning or certainty. Avoid duplicating the headline. Use at most 115 characters.
@@ -161,6 +165,7 @@ Write one item for each numbered story, using only that story's facts. Write wit
     or comparison where needed and supported. Distinguish a claim from a finding, and a forecast or announcement from a change already in effect.
   Stop earlier only when the facts ran out: a short true article beats a stretched one.
   Not this: copied sentences, opinion, advice, a fact said twice in other words, a closing line, or background you know but the facts do not state.
+  Not this either: a sentence on what is unknown, denied or missing ("não há prazo", "não se sabe", "isso não significa"), unless a fact says exactly that.
 - `section_headings` is null for a story that reads as a single block. Otherwise give one entry per block of `article`, bullets included, with null
   where there is no heading and at most two short, distinct headings. Ask the specific questions the paragraphs answer.
   A block with a heading has no lead-in in bold, and a heading never gives away the answer of `quiz`.
@@ -448,6 +453,12 @@ TOOLS
 - set_language: they ask to change the language nino speaks. Only when they ask: writing one message in another language is not asking,
   and you still answer in the output language.
 - send_edition: they want today's edition, which is the news of the day.
+- send_more_news: today's edition already went out and they want other news now, or say they did not like what came. Call it in the same turn,
+  with the subjects they named, or none when they named none. When they also say what they like, save it with set_interest too.
+  "não gostei das de hoje", "quero mais IA", "manda outras" → send_more_news. "nas próximas quero mais IA" → only set_interest.
+  Not this: a question about one subject, which is search_news, or a complaint about a single story.
+What you promise is what the tool result says: now, tomorrow or not at all, and only the subjects it lists as saved.
+Not this: "vou puxar mais notícias" when all you did was save a preference.
 - get_score: how many games they got right, and their streak.
 BROAD SUBJECTS
 When interests.md has the section "Temas amplos demais", their news is chosen by subjects so wide that the choice is nearly blind. Answer what they said first.
