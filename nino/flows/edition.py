@@ -6,6 +6,7 @@ import json
 import logging
 import random
 import re
+import textwrap
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
@@ -536,12 +537,18 @@ def _hold_news(n: "Core", reader: str, edition: str) -> None:
         n.db.run("UPDATE editions SET status='held' WHERE id=?", edition)
 
 
+def _card_text(x: dict) -> str:
+    """Fits the card of a carousel. One letter too many used to send the stories apart, as loose messages. The page has the whole sentence."""
+    head = f"*{x['headline']}*\n"
+    return head + textwrap.shorten(x["summary"], CAROUSEL_BODY_LIMIT - len(head), placeholder="…") if len(head) + len(x["summary"]) > CAROUSEL_BODY_LIMIT else head + x["summary"]
+
+
 async def _send_news_cards(n: "Core", phone: str, items: list[dict], edition: str, title: str) -> None:
     cards = [{"image": n.url(x["image"]), "text": f"*{x['headline']}*\n{x['summary']}",
               **read_button(page(n, x))} for x in items]
-    if len(cards) > 1 and all(len(c["text"]) <= CAROUSEL_BODY_LIMIT for c in cards):
+    if len(cards) > 1:
         try:
-            await n.whatsapp.carousel(phone, title, cards)
+            await n.whatsapp.carousel(phone, title, [{**c, "text": _card_text(x)} for x, c in zip(items, cards)])
         except httpx.HTTPStatusError as ex:
             if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
                 raise

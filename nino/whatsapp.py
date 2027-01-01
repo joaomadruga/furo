@@ -1,9 +1,12 @@
 """Client for Kapso, which proxies Meta's official API."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
+import time
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 import httpx
@@ -13,6 +16,8 @@ from .config import Config
 
 log = logging.getLogger(__name__)
 CAROUSEL_BODY_LIMIT = 160
+# A message with pictures takes seconds to leave, and a button sent right after it arrives first. So each message waits for the one before to leave.
+CHECK_EVERY, PATIENCE = .6, 10.0  # seconds
 
 
 @dataclass
@@ -85,12 +90,41 @@ def _link(title: str, url: str) -> dict:
 class WhatsApp:
     def __init__(self, cfg: Config, http: httpx.AsyncClient):
         self.cfg, self.http = cfg, http
+        self._turn: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._last: dict[str, tuple[str, float]] = {}  # phone: its last message and when it was handed over
 
     @property
     def _root(self) -> str:
         return f"{self.cfg.kapso_base_url}/meta/whatsapp/{self.cfg.kapso_graph_version}"
 
     async def _post(self, body: dict) -> dict:
+        """Everything goes through here. Messages to the same person leave in the order they were written."""
+        phone = body.get("to")
+        if not phone:
+            return await self._hand_over(body)
+        async with self._turn[phone]:
+            await self._left(phone)
+            r = await self._hand_over(body)
+            if id_ := next((m.get("id") for m in r.get("messages") or []), None):
+                self._last[phone] = (id_, time.monotonic())
+            return r
+
+    async def _left(self, phone: str) -> None:
+        """Waits until WhatsApp says the previous message left, or failed. Not until it was delivered: the phone may be off."""
+        id_, at = self._last.pop(phone, ("", 0.0))
+        while id_ and time.monotonic() - at < PATIENCE:
+            try:
+                r = await self.http.get(f"{self._root}/{self.cfg.kapso_phone_number_id}/messages/{id_}", timeout=5,
+                                        headers={"X-API-Key": self.cfg.kapso_api_key}, params={"fields": "kapso(default,statuses)"})
+                if r.is_success and (r.json().get("kapso") or {}).get("statuses"):
+                    return
+            except (httpx.HTTPError, ValueError) as ex:
+                log.info("status of the last message unknown: %s", type(ex).__name__)
+            await asyncio.sleep(CHECK_EVERY)
+        if id_ and time.monotonic() - at < PATIENCE + 10:
+            log.warning("the previous message did not confirm in %d s, going on", PATIENCE)
+
+    async def _hand_over(self, body: dict) -> dict:
         r = await self.http.post(f"{self._root}/{self.cfg.kapso_phone_number_id}/messages", timeout=30,
                                  headers={"X-API-Key": self.cfg.kapso_api_key}, json={"messaging_product": "whatsapp", **body})
         if r.is_error:
