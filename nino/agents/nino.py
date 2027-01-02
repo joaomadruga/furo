@@ -13,7 +13,7 @@ from langchain.agents.middleware import ToolCallLimitMiddleware
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
 
-from .. import interest, language, streak
+from .. import interest, language, streak, taste
 from ..memory import namespace, slug
 from . import prompts
 
@@ -65,7 +65,7 @@ async def send_more_news(subjects: list[str], runtime: ToolRuntime[Context]) -> 
     """Make and send another set of news right now, besides today's edition, with stories this reader has not received.
     subjects: what they want to read about now, in their language, 1 to 5 words each, clear without the conversation. Empty to use everything they follow."""
     c = runtime.context
-    return {"making": "It is being made and arrives by itself in a few minutes. It brings only what passes the check, so do not promise how many stories or which.",
+    return {"making": "The search started. What passes the check arrives by itself in a few minutes, or a message saying that nothing was found. So say that you will look for it, not that you will send it.",
             "edition": "Today's edition had not been sent: it is being made now and arrives in a few minutes.",
             "busy": "News for this reader is already being made and arrives in a few minutes. Nothing else was requested.",
             "limit": "Not sent: this reader already got all the extra news of today. The next one is tomorrow's edition.",
@@ -84,6 +84,7 @@ async def set_interest(subject: str, level: Literal["more", "less", "avoid", "ke
     level: 'more', 'less', 'avoid' (none at all) or 'keep' (back to normal)."""
     c = runtime.context
     interest.prefer(c.core.db, c.reader, subject, level)
+    await taste.update(c.core, c.reader, f"{subject}: {interest.LABEL[level]}")
     if level == "more" and slug(subject) in interest.BROAD:
         return f"{_looking_for(c)} This subject is broad: unless they already said which part of it they want, ask it now, in one short question."
     return _looking_for(c)
@@ -99,7 +100,16 @@ async def refine_interest(broad: list[str], specific: list[str], runtime: ToolRu
     if not specific:
         return "Nothing changed: no specific subject was given. Name each one."
     await interest.refine(c.core.db, c.core.memory, c.reader, broad, specific)
+    await taste.update(c.core, c.reader, f"Em vez de {', '.join(broad) or 'temas amplos'}, quer: {', '.join(specific)}")
     return _looking_for(c)
+
+
+@tool
+async def update_taste(change: str, runtime: ToolRuntime[Context]) -> str:
+    """Rewrite the description of the reader's taste and its tags, when they correct it or tell you more about what they like.
+    change: what they said, complete and clear without the conversation, in their language. For how much of a subject to bring, use set_interest too."""
+    t = await taste.update(runtime.context.core, runtime.context.reader, change)
+    return f"Saved: {t['description']} Tags: {', '.join(t['tags'])}" if t else "Not saved. Say that it did not work and ask them to try again."
 
 
 @tool
@@ -123,12 +133,12 @@ def create_nino(model: Any, store: Any) -> Any:
     """Its prompt carries the current language, so there is one agent per language."""
     return create_deep_agent(
         model=model,
-        tools=[search_news, check_claim, send_game, send_edition, send_more_news, set_interest, refine_interest, set_language, get_score],
+        tools=[search_news, check_claim, send_game, send_edition, send_more_news, set_interest, refine_interest, update_taste, set_language, get_score],
         system_prompt=language.prompt(prompts.NINO),
         context_schema=Context,
         backend=CompositeBackend(default=StateBackend(), routes={
             "/memories/": StoreBackend(namespace=lambda rt: namespace(rt.context.reader), store=store)}),
-        memory=["/memories/profile.md", "/memories/index.md", "/memories/interests.md"],
+        memory=["/memories/profile.md", "/memories/index.md", "/memories/interests.md", "/memories/taste.md"],
         permissions=[FilesystemPermission(operations=["write"], paths=["/memories/**"], mode="deny")],
         middleware=[ToolCallLimitMiddleware(run_limit=10, exit_behavior="continue")],
         store=store,

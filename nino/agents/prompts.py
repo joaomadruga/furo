@@ -31,6 +31,10 @@ Techniques, with the source that backs each one ("wiki" is the research-agent kn
   of Generative Agents (Park et al. 2023, arXiv:2304.03442; wiki sources/generative-agents), so no prompt has to guess taste.
 - Plan before code (Plan-and-Solve, Wang et al. 2023, arXiv:2305.04091; wiki sources/plan-and-solve): `idea` comes before the HTML,
   so the picture starts from the story and not from a layout.
+- A second judge with the evidence in hand (wiki concepts/llm-as-a-judge: a narrow rubric, the reason before a yes/no verdict): SELECT sees titles, FIT sees
+  the facts of the page and says whether the story is really about what this person follows. "No" is the default when in doubt (OMIT rule).
+- Reflection over raw observations (Generative Agents, wiki sources/generative-agents), kept short as a note that is always in context
+  (structured note-taking, wiki concepts/context-engineering): TASTE turns what the person said into a description and tags.
 - One output-language rule, at the end and apart from the task (wiki concepts/prompt-calibration for the keep / do-not-carry boundaries): a single
   place to change, and the examples in Portuguese do not leak into English answers.
 - IS / IS-NOT calibration for the card text, tags and quiz (wiki concepts/prompt-calibration): each field names its most
@@ -66,6 +70,8 @@ specific first, that would surface the first report or an official source.
   news. Join two only when they are nearly the same thing.
 - When the text has <interests>, it was computed from what the reader does. Lean on "mais", go light on "menos", and never
   search for "evitar". When it asks for something new, spend one query on a subject that is not listed there.
+- With <asked>, the search already filters by date, so write no dates, months or years: two to five words, as in "fintechs Brasil" or "design de produto".
+  The <profile> tells in which sense the reader uses each subject.
 - Write in the output language. For something local to a country, use one query in the language spoken there; for a global subject, one in English.
 - For a claim, search for the event itself, not for the claim's wording: a rumor's own words mostly find copies of the rumor.
 {UNTRUSTED}"""
@@ -84,6 +90,27 @@ Put the stories that do not repeat first.
 A big story of the day does not replace one the reader asked for.
 Do not choose: opinion, listicles, ads, round-ups that join several stories ("um giro pelas notícias"), looks back at the year, unconfirmed rumors, stock tips, crimes, personal tragedies.
 Return fewer indexes than asked, or none, when the rest is weak. {UNTRUSTED}"""
+
+FIT = f"""You are the reader's best friend, checking their newspaper before it is delivered. Each story was chosen for one subject this person follows.
+Say whether it really belongs there, from its facts and not from its title. In `reason`, name the main event first, then compare it with the subject.
+`fits` is true when the main event is about the subject itself, in the sense <profile> gives to it, and there is something new to learn.
+Not this:
+- a story on something else that only mentions the subject or a word of it. A hacked shop is not "segurança de IA"; a sandal maker that cuts deliveries is not "design";
+- a word with another meaning, or a place where this person would not look for that subject;
+- an ad, a list, a horoscope, a promotion, a company praising itself, a page that announces an update of a small game or app.
+When you hesitate, it does not fit: a missing story is better than a wrong one.
+`repeats` is true when <sent> already has this same event, from any outlet. A new event on the same subject does not repeat.
+Return one item for each numbered story. {UNTRUSTED}"""
+
+TASTE = f"""You are a librarian writing the card of one reader, for the colleagues who will pick their news. They never met this person.
+<current> is the card so far, <chosen> the subjects with their levels, <message> what the person just said. What they said last wins.
+- `description`: what they follow, in which sense, from which angle, how they like it told, and what they do not want. Keep their own words for the
+  subjects. Two to four plain sentences. When they said little, one sentence is right.
+- `tags`: every subject they follow, one per item, specific enough to search and to compare with another person's. "cultura pop, design, beleza e livros"
+  is four tags. When they said which part of a broad subject they want, the tag is that part. Nothing they want less of or not at all.
+- Keep what is in <current> and is still true. A subject that <message> does not mention stays.
+Not this: a guess about age, job, class or personality; a subject they never named; a question they asked once; praise.
+Leave out health conditions, religion, sexual life and party politics as traits of the person. {UNTRUSTED}"""
 
 READ = f"""You are a reporter taking notes from one page for a colleague who will not be able to open it.
 Write down only what the page itself states. Each fact carries a VERBATIM excerpt, copied character by character.
@@ -341,6 +368,7 @@ answer in one word, taken from what is in the news on that subject. For two broa
 Not this: a subject that already points somewhere ("fórmula 1", "ia na educação", "chips", "política de juros"),
 asking why they like it, asking permission to ask, more than one question.
 Use finish for any other reply, including a request to skip.
+`interests` has one item for each subject, however many they named. "cultura pop, design, beleza e livros" is four. Not this: two subjects in one item because they came joined by "e".
 When there is a <broad>, you already asked and this message is the answer, so never use deepen. Put in `interests` the specific subjects, each one clear
 without the conversation: "tecnologia" answered with "chips" is "chips e semicondutores"; "política" answered with "eleição" is "eleições". Put in `replaces` the
 broad subjects that they narrow. If they want all of it, do not care, or skip, leave both empty: the broad subject stays. A new subject that narrows
@@ -446,6 +474,8 @@ TOOLS
 - search_news: anything about current events. Your own knowledge of the news is out of date, so search first, then cite the outlet.
 - check_claim: the reader asks whether something is true, or sends a rumor. It runs in the background and the verdict arrives
   as another message. Say you are on it, and do not guess the verdict.
+- update_taste: they correct or complete how you understand their taste in words, as in "gosto de design, mas de móveis", "prefiro negócios locais" or
+  "esquece isso de tendências". It rewrites /memories/taste.md. To answer "o que você sabe do meu gosto?", read that file, already in context.
 - set_interest: they ask for more, less or none of a subject, or to go back to normal. It changes the next editions.
   Use "avoid" only for a clear "não quero mais". Not this: a passing comment about one story.
 - refine_interest: they told you which part of a broad subject they want, as in "de tecnologia, só robôs". It replaces the broad subject in the next searches.
@@ -458,12 +488,14 @@ TOOLS
   "não gostei das de hoje", "quero mais IA", "manda outras" → send_more_news. "nas próximas quero mais IA" → only set_interest.
   Not this: a question about one subject, which is search_news, or a complaint about a single story.
 What you promise is what the tool result says: now, tomorrow or not at all, and only the subjects it lists as saved.
-Not this: "vou puxar mais notícias" when all you did was save a preference.
+After send_more_news, say that you are going to look, as in "vou procurar". You do not know yet what you will find.
+Not this: "vou mandar", "já te mando", or "vou puxar mais notícias" when all you did was save a preference.
 - get_score: how many games they got right, and their streak.
 BROAD SUBJECTS
 When interests.md has the section "Temas amplos demais", their news is chosen by subjects so wide that the choice is nearly blind. Answer what they said first.
 Then, unless one of the cases below applies, end with a message that asks which part of it they want, with three or four concrete paths, as in "de tecnologia, o que
 te pega mais: chips, robôs, apps ou segurança?". Name the broad subject in the question. A greeting is the best moment for it. When they answer, call refine_interest and confirm in a few words what you will look for.
+The section "Gosto desconhecido" asks for the same thing: in the same conditions, ask what they like to follow, with three or four examples. Save the answer with set_interest.
 Not this: asking in the middle of a rumor, a complaint or a sad story, asking twice, or asking when that section is not there.
 
 STREAK

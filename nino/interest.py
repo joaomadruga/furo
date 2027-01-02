@@ -25,7 +25,7 @@ SEARCHED = 4  # subjects with a search of their own in each edition
 BROAD = {slug(x) for x in (
     "política", "politics", "economia", "economy", "ciência", "science", "ia", "ai", "inteligência artificial", "artificial intelligence", "tecnologia", "technology", "tech",
     "esporte", "esportes", "sport", "sports", "saúde", "health", "cultura", "culture", "negócios", "business", "mundo", "world", "brasil", "brazil", "ambiente", "meio ambiente",
-    "environment", "educação", "education", "finanças", "finance", "entretenimento", "entertainment", "notícias", "news", "geral", "atualidades", "current events")}
+    "environment", "educação", "education", "finanças", "finance", "entretenimento", "entertainment", "notícias", "news", "geral", "atualidades", "current events", "lazer", "leisure", "produto", "produtos", "product", "products", "internacional")}
 
 
 @dataclass
@@ -128,6 +128,11 @@ def broad(interests: list[Interest]) -> list[str]:
     return said if all(slug(x) in BROAD for x in said) else []
 
 
+def unknown(interests: list[Interest]) -> bool:
+    """They never said what they want."""
+    return not any(i.explicit for i in interests)
+
+
 def unasked(db: Database, reader: str) -> bool:
     """Whether nino never asked this reader to be more specific. It asks once."""
     return not db.one("SELECT 1 FROM onboarding WHERE reader=? AND questions>0", reader)
@@ -187,10 +192,10 @@ def _story_file(s: dict) -> str:
             f"- O leitor: {did(s)}\n\n{d['summary']}\n\n" + "\n\n".join(d["article"]) + (f"\n\n## Fatos e citações da fonte\n\n{facts}" if facts else "\n"))
 
 
-def _summary_file(interests: list[Interest], rows: list[dict], streak_note: str, wide: list[str]) -> str:
+def _summary_file(interests: list[Interest], rows: list[dict], streak_note: str, wide: list[str], blank: bool = False) -> str:
     lines = "\n".join(f"- {i.name}: {LABEL[i.level]} ({i.why()})" for i in interests[:30]) or "Ainda não há sinais."
     recent = "\n".join(f"- {s['day']}: {s['data']['headline']} → {did(s)} (/memories{path(s)})" for s in rows[:RECENT]) or "Nenhuma notícia enviada ainda."
-    ask = f"# Temas amplos demais\n\n{', '.join(wide)}. Ainda não se sabe que parte interessa.\n\n" if wide else ""
+    ask = f"# Temas amplos demais\n\n{', '.join(wide)}. Ainda não se sabe que parte interessa.\n\n" if wide else "# Gosto desconhecido\n\nA pessoa nunca disse o que quer acompanhar.\n\n" if blank else ""
     return f"# Interesses, calculados pelo que a pessoa faz\n\n{lines}\n\n{ask}# Últimas notícias enviadas\n\n{recent}\n\n# Streak\n\n{streak_note}\n"
 
 
@@ -198,6 +203,7 @@ async def refresh(db: Database, memory: Memory, reader: str) -> list[Interest]:
     """Rewrites the files the agent reads from the tables. Called right before they are needed, so they are never stale."""
     rows = stories.activity(db, reader)
     interests = compute(rows, db.all("SELECT * FROM preferences WHERE reader=?", reader))
+    ask = unasked(db, reader)
     await memory.publish(reader, {path(s): (_story_file(s), f"{s['data']['headline']} ({did(s)})") for s in rows}
-                         | {"/interests.md": (_summary_file(interests, rows, streak.note(streak.of(db, reader)), broad(interests) if unasked(db, reader) else []), "")})
+                         | {"/interests.md": (_summary_file(interests, rows, streak.note(streak.of(db, reader)), broad(interests) if ask else [], ask and unknown(interests)), "")})
     return interests

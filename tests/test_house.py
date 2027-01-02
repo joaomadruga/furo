@@ -131,7 +131,7 @@ async def test_what_the_reader_asked_for_beats_the_front_page():
     w.pages |= {u: PAGE for u in found}
 
     async def search(query, **k):
-        return [Hit(u, u, "") for u in found]
+        return [Hit(u, u, "", "2026-12-28") for u in found]
     w.search = search
 
     def pick(*asked):  # the house has indexes 0 to 2, the search 3 to 6
@@ -144,19 +144,10 @@ async def test_what_the_reader_asked_for_beats_the_front_page():
     pick((0, -1), (1, -1), (3, 0), (4, 0), (5, 1))
     assert await edition() == [found[0], found[2], found[1]]  # one of each subject first, and nothing they did not ask for
     assert "0. IA\n1. ciência" in next(u for _, kind, u in llm.requests if kind == "NewsSelection")
-    assert await edition(explore=True) == [found[0], found[2], house[0], found[1]]  # the new subject takes one place, never the first
     pick((0, -1), (1, -1), (2, -1), (3, 0))
-    assert await edition() == [found[0], house[0], house[1]]  # a thin day is completed with the house
+    assert await edition() == [found[0]]  # one story of theirs is better than three with two of anybody's
     llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[] if "<asked>" in u else [S.NewsPick(index=i, asked=-1) for i in range(3)])
     assert await edition() == house  # nothing on those subjects: the top stories, never an empty edition
-    w.pages |= {"https://small.net/1": PAGE}
-
-    async def both(query, **k):
-        return [Hit(u, u, "") for u in [*found[:2], "https://small.net/1"]]
-    w.search = both
-    llm.overrides[S.NewsSelection] = lambda u: S.NewsSelection(picks=[S.NewsPick(index=0, asked=1)] if "small.net" in u else [S.NewsPick(index=i, asked=k) for i, k in ((0, -1), (3, 0), (4, 1))])
-    assert await edition() == [found[0], found[1], "https://small.net/1"]  # two are not enough: a smaller outlet on their subjects beats the front page
-    w.search = search
     pick((0, 9), (1, -5), (99, 0))
     assert await edition() == house[:2]  # numbers that do not exist count as nothing
 

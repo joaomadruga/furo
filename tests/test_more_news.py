@@ -29,7 +29,7 @@ def more_pages(n, pages):
     n.web.pages |= pages
 
     async def search(q, **k):
-        return [Hit(u, u, "") for u in pages]
+        return [Hit(u, u, "", "1 day ago") for u in pages]
     n.web.search = search
 
 
@@ -40,7 +40,7 @@ async def test_asking_for_more_sends_another_set_now(n, drain, r):
     n.llm.chat = lambda role, max_tokens=0: m
     says(n, "não gostei das de hoje, quero mais IA")
     await drain(n)
-    assert "It is being made" in str(m.seen[1][-1].content)
+    assert "The search started" in str(m.seen[1][-1].content)
     said = str(n.whatsapp.sent)
     assert "já estou buscando." in said and "Lumen abre" in said and "Bora jogar" not in said
     rows = n.db.all("SELECT day,status FROM editions ORDER BY created")
@@ -59,7 +59,7 @@ async def test_nothing_new_is_said_and_there_is_a_limit(n, drain, r):
         assert n.request_more(r["id"], ["IA"]) == "making" and n.request_more(r["id"], ["IA"]) == "busy"
         await drain(n)
     assert n.request_more(r["id"], ["IA"]) == "limit"
-    assert [s[1][0] for s in n.whatsapp.sent] == [edition.NO_MORE[1]] * 3  # neither a repeated event nor something they did not ask for
+    assert [s[1][0] for s in n.whatsapp.sent] == [edition.NO_MORE[1].format(" sobre IA")] * 3  # neither a repeated event nor something they did not ask for
 
 
 async def test_asking_before_the_edition_of_the_day_brings_it(n):
@@ -89,7 +89,7 @@ async def test_the_spare_stories_take_the_place_of_the_refused_ones(n):
         mp.setattr(edition, "_write_news", write)
         mp.setattr(n.reporter, "deepen", same)
         data = await edition.create_news(n, r["id"])
-    assert rounds == [["t0", "t1", "t2", "t3"], ["t4", "t5"]] and [x["url"] for x in data["items"]] == ["https://x.com/0", "https://x.com/4"]
+    assert rounds == [["t0", "t1", "t2"], ["t3", "t4", "t5"]] and [x["url"] for x in data["items"]] == ["https://x.com/0", "https://x.com/3"]
 
 
 async def test_every_subject_they_choose_is_saved_and_the_answer_knows_it(n, drain, r):

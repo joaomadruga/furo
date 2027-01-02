@@ -10,6 +10,7 @@
   nino get-voice              download the model that speaks the podcasts (350 MB)
   nino test-carousel PHONE    send a test carousel through Kapso
   nino register-webhook       connect Kapso to PUBLIC_URL
+  nino trace --days 1          how each edition was made: searches, failures, credits, dropped stories
   nino create-templates       ask Meta for the templates used outside the 24h window
 """
 from __future__ import annotations
@@ -201,6 +202,11 @@ def _bodies(handle: str | None, site_url: str) -> list[dict]:
         {"name": "nino_welcome", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr(*signup.INVITATION)},
             {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr(*t)} for _, t in signup.INVITATION_BUTTONS]}]}]
+    examples = [tr("Museum opens free reservations Monday", "Museu abre reservas gratuitas na segunda"), tr("New robot learns to cook and City gets 20 parks", "Novo robô aprende a cozinhar e Cidade ganha 20 parques")]
+    for name, text, k in (("nino_teaser", edition.TEASER, 2), ("nino_teaser_one", edition.TEASER_ONE, 1)):
+        out.append({"name": name, "category": "MARKETING", "components": [
+            {"type": "BODY", "text": tr(*text), "example": {"body_text": [examples[:k]]}},
+            {"type": "BUTTONS", "buttons": [{"type": "QUICK_REPLY", "text": tr(*edition.SHOW)}]}]})
     if site_url.startswith("https://"):
         out.append({"name": "nino_news_url", "category": "MARKETING", "components": [
             {"type": "BODY", "text": tr("Your news today\n\n*{{1}}*\n{{2}}\n\nRead more on nino.",
@@ -229,6 +235,13 @@ async def _costs(days: int) -> int:
         print(f"There is no database in {c.db}.")
         return 1
     print(costs.report(Database(c.db), days, c.timezone))
+    return 0
+
+
+async def _trace(days: int) -> int:
+    from . import trace
+    from .db import Database
+    print(trace.report(Database(config().db), days))
     return 0
 
 
@@ -261,13 +274,15 @@ async def _start_group(topic: str, phones: list[str]) -> int:
     return 0
 
 
-async def _templates(handle: str | None) -> int:
+async def _templates(handle: str | None, only: str = "") -> int:
     c, error = config(), 0
     if not c.kapso_waba_id:
         print("Fill in KAPSO_WABA_ID. Templates need your own number; the sandbox does not accept them.")
         return 1
     async with httpx.AsyncClient() as h:
         for t in template_bodies(handle, c.site_url):
+            if not t["name"].startswith(only):
+                continue
             r = await h.post(f"{c.kapso_base_url}/meta/whatsapp/{c.kapso_graph_version}/{c.kapso_waba_id}/message_templates", headers={"X-API-Key": c.kapso_api_key}, json=t)
             error |= not r.is_success
             print(f"{t['name']} ({t['language']}): {r.json().get('status', 'sent') if r.is_success else f'refused ({r.status_code}) {r.text[:400]}'}")
@@ -296,6 +311,8 @@ def main() -> None:
     s.add_parser("test-carousel").add_argument("phone")
     s.add_parser("register-webhook")
     s.add_parser("create-templates").add_argument("--handle", help="header_handle of the sample image")
+    s.choices["create-templates"].add_argument("--only", default="", help="only the ones whose name starts with this")
+    s.add_parser("trace").add_argument("--days", type=int, default=1)
     x = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # URLs may carry keys
@@ -306,4 +323,4 @@ def main() -> None:
     if x.cmd == "simulate":
         logging.getLogger().setLevel(logging.WARNING)
     raise SystemExit(asyncio.run({"doctor": _doctor, "match-groups": lambda: _match_groups(x.send), "start-group": lambda: _start_group(x.topic, x.phones), "costs": lambda: _costs(x.days), "simulate": _simulate, "get-voice": _get_voice, "render-onboarding": _render_onboarding, "register-webhook": _webhook,
-                                  "test-carousel": lambda: _test_carousel(x.phone), "create-templates": lambda: _templates(x.handle)}[x.cmd]()))
+                                  "test-carousel": lambda: _test_carousel(x.phone), "create-templates": lambda: _templates(x.handle, x.only), "trace": lambda: _trace(x.days)}[x.cmd]()))

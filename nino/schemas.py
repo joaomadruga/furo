@@ -59,6 +59,22 @@ class NewsSelection(LLMOutput):
     picks: list[NewsPick] = Field(description="The chosen results, best first.")
 
 
+class Fit(LLMOutput):
+    index: int = Field(description="Number of the story.")
+    reason: str = Field(description="One short sentence: what the main event is, and whether the subject is what it is about.")
+    fits: bool = Field(description="True only when someone who follows that subject, in the sense this reader gave it, would say the story belongs there.")
+    repeats: bool = Field(default=False, description="True when <sent> already has this same event.")
+
+
+class FitReview(LLMOutput):
+    stories: list[Fit]
+
+
+class Taste(LLMOutput):
+    description: str = Field(min_length=1, max_length=700, description="Two to four sentences in the third person, in the reader's language.")
+    tags: list[str] = Field(max_length=12, description="Subjects this person follows, one per item, 1 to 4 words, lowercase, most important first.")
+
+
 class Source(BaseModel):
     """A page that was read, with only the facts whose quote was found in it."""
     url: str
@@ -66,6 +82,8 @@ class Source(BaseModel):
     title: str
     date: str = ""
     happened: str = ""
+    published: str = ""  # YYYY-MM-DD, worked out by code from the address, the page or the search
+    subject: str = ""  # what the reader asked for and this story is about. Empty for a story of general interest
     photo: str = ""  # link to the photo the outlet shares the story with
     excerpts: list[Excerpt]
     more: list["Source"] = []  # other outlets on the same event
@@ -345,9 +363,9 @@ class ReadingQuestion(LLMOutput):
 
 class HostTurn(LLMOutput):
     reason: str = Field(description="One sentence: what the reader just told you, and what is still worth knowing.")
-    interests: list[str] = Field(max_length=3, description="Subjects the reader asked for in the last message, in the reader's language, 1 to 5 words each. Usually one; empty if none.")
-    avoid: list[str] = Field(max_length=3, description="Subjects the reader said they do not want. Usually empty.")
-    replaces: list[str] = Field(default_factory=list, max_length=3, description="Only after your own question: the names in <broad> that `interests` now makes specific. Otherwise empty.")
+    interests: list[str] = Field(max_length=12, description="Every subject the reader asked for in the last message, one per item, in the reader's language, 1 to 5 words each. Empty if none.")
+    avoid: list[str] = Field(max_length=12, description="Subjects the reader said they do not want. Usually empty.")
+    replaces: list[str] = Field(default_factory=list, max_length=12, description="Only after your own question: the names in <broad> that `interests` now makes specific. Otherwise empty.")
     next: Literal["finish", "handoff", "deepen"]
     question: str = Field(default="", description="For deepen: one question, up to 160 characters. Otherwise empty.")
 

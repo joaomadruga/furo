@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, language, leads, links
+from .. import interest, language, leads, links, taste
 from ..agents import prompts
 from ..db import iso, now
 from ..language import tr
@@ -159,7 +159,7 @@ def _broad(n: "Core", reader: str) -> list[str]:
     row = _row(n, reader)
     if not row or row["step"] != "deepen" or not pending(n, reader):
         return []
-    return interest.asked(interest.of(n.db, reader))[:3]
+    return interest.asked(interest.of(n.db, reader))[:6]
 
 
 def _asked(n: "Core", reader: str) -> str:
@@ -260,6 +260,7 @@ async def _finish(n: "Core", reader: dict, subjects: list[str], *, archive: bool
             await n.archivist.archive(id_)
         except Exception:
             log.exception("could not save the introduction")
+    await taste.update(n, id_)  # before the first edition, which is chosen with it
     with n.db.transaction():
         n.db.run("UPDATE onboarding SET step='preparing' WHERE reader=?", id_)
         n.db.run("UPDATE readers SET onboarding_status='done' WHERE id=?", id_)

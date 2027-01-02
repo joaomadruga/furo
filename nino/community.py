@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from . import interest
+from . import interest, taste
 from .config import Config
 from .db import Database, iso, now
 from .memory import slug
@@ -88,7 +88,11 @@ class Community:
 
 
 def _likes(db: Database, reader: str) -> dict[str, str]:
-    return {slug(i.name): i.name for i in interest.of(db, reader) if i.level == "more"}
+    """What they follow, and the tags of their taste. Never what they want less of."""
+    found = interest.of(db, reader)
+    refused = {slug(i.name) for i in found if i.level in ("less", "avoid")}
+    tags = (taste.of(db, reader) or {"tags": []})["tags"]
+    return {slug(x): x for x in [*tags, *(i.name for i in found if i.level == "more")] if slug(x) not in refused}
 
 
 async def sync(n: "Core") -> bool:

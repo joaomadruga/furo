@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import httpx
 
-from .. import interest, photos, stories, streak
+from .. import interest, photos, stories, streak, taste, trace
 from ..db import now, iso, new_id
 from ..language import current, tr
 from ..memory import EMPTY_PROFILE, slug
@@ -34,11 +34,15 @@ NEWS_TEXT = ("*Your news today.*", "*Suas notícias de hoje.*")
 LISTEN = ("Rather listen? Tap one.", "Prefere ouvir? Toque em uma.")
 LISTEN_ONE = ("Rather listen?", "Prefere ouvir?")
 MORE_TEXT = ("*More news for you.*", "*Mais notícias para você.*")
-NO_MORE = ("I looked for more and found nothing new today that passed the check. Tomorrow I look again.", "Procurei mais e não achei nada novo hoje que passasse na checagem. Amanhã procuro de novo.")
+NO_MORE = ("I looked through the last month and found nothing new{} that passed the check. Tell me another part of it, or a subject close to it, and I look again.",
+           "Procurei no último mês e não achei nada novo{} que passasse na checagem. Me diga outra parte desse tema, ou um tema próximo, que eu procuro de novo.")
+TEASER = ("I picked today's news for you.\n\n*{{1}}*\n\nAlso: {{2}}.\n\nWant to see them?", "Separei as notícias de hoje para você.\n\n*{{1}}*\n\nE mais: {{2}}.\n\nQuer ver?")
+TEASER_ONE = ("I picked a story for you today.\n\n*{{1}}*\n\nWant to see it?", "Separei uma notícia para você hoje.\n\n*{{1}}*\n\nQuer ver?")
+SHOW = ("Show me", "Quero ver")
 NEWS_CTA = ("See more", "Ver mais")
 MAX_NEWS = 3
-FIRST, SPARE = 4, 2  # stories written at first, and those kept for when the Checker refuses some
-SENT_DAYS = 7  # an event is not news for longer than this (Reporter.MAX_AGE)
+FIRST, SPARE = 3, 2  # stories written at first, and those kept for when the Checker refuses some
+SENT_DAYS = 60  # longer than the oldest story a search may bring (Reporter.MONTH)
 COVER_LIGHTS = ["first-light", "clear", "blossom"]
 GAME_EVERY = 3
 EXPLORE = "Bring something new today: one story from a subject that is not listed here."
@@ -55,6 +59,8 @@ async def _brief(n: "Core", reader: str, interests: list[interest.Interest], exp
     """What the Reporter knows about the reader: what they said, and what they do."""
     lines = [x for x in (interest.briefing(interests), EXPLORE if explore else "") if x]
     profile = await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE
+    if t := await taste.ensure(n, reader):
+        profile += f"\nTaste: {t['description']}\nTags: {', '.join(t['tags'])}\n"
     return profile + ("\n<interests>\n" + "\n".join(lines) + "\n</interests>" if lines else "")
 
 
@@ -70,19 +76,19 @@ def _count(n: "Core", reader: str, extra: bool = False) -> int:
 
 def _received(n: "Core", reader: str) -> list[str]:
     """What they already got in this chat. Another outlet tells the same event at another address, so the headlines go to the Reporter."""
-    rows = n.db.all("SELECT json_extract(data,'$.headline') h, json_extract(data,'$.summary') s FROM stories WHERE reader=? AND created>=? ORDER BY created DESC LIMIT 40",
+    rows = n.db.all("SELECT json_extract(data,'$.headline') h, json_extract(data,'$.summary') s FROM stories WHERE reader=? AND created>=? ORDER BY created DESC LIMIT 120",
                     reader, iso(now() - timedelta(days=SENT_DAYS)))
     return [f"{r['h']}. {r['s']}" for r in rows]
 
 
-async def _sources(n: "Core", reader: str, spare: int = 0, subjects: list[str] | None = None) -> list[Source]:
+async def _sources(n: "Core", reader: str, spare: int = 0, subjects: list[str] | None = None, last: bool = True) -> list[Source]:
     """`subjects` is for who asked for more right now: only stories about them."""
     seen = {v["url"] for v in n.db.all("SELECT url FROM seen WHERE reader=?", reader)}
     interests = await interest.refresh(n.db, n.memory, reader)
-    explore = subjects is None and bool(interests) and _explores(n, reader)
     asked = subjects or interest.asked(interests, _count(n, reader, extra=True))
+    explore = not asked and bool(interests) and _explores(n, reader)  # who said what they want gets what they want
     sources = await n.reporter.of_the_day(await _brief(n, reader, interests, explore), seen, today=date.fromisoformat(n.today()),
-                                          asked=asked, explore=explore, sent=_received(n, reader), spare=spare, strict=bool(subjects is not None and asked))
+                                          asked=asked, explore=explore, sent=_received(n, reader), spare=spare, strict=bool(subjects is not None and asked), last=last)
     if not sources:
         raise NoStory("no story with a verified fact")
     return sources
@@ -269,6 +275,8 @@ async def _write_news(n: "Core", sources: list[Source], profile: str, known_tags
             break
         note = "\n" + "\n".join(f"The checker rejected story {i.source}, “{i.headline}”: {c.reason}" for i, c in rejected) + "\nWrite only these again."
         log.warning("news rejected: %s", note.strip())
+        for i, c in rejected:
+            trace.note("dropped", f"checker: {i.headline}: {c.reason}")
     wanted = [i for i in approved.values() if not avoided & {slug(t) for t in (i.topic, *i.tags)}]
     if len(wanted) < len(approved):
         log.info("dropped %d stories on subjects the reader avoids", len(approved) - len(wanted))
@@ -380,8 +388,9 @@ async def _covers(n: "Core", news: list[tuple[NewsItem, Source]]) -> list[Pictur
     return list(await asyncio.gather(*(one(k, i, f) for k, (i, f) in enumerate(news))))
 
 
-async def create_news(n: "Core", reader: str, subjects: list[str] | None = None) -> dict:
-    found = await _sources(n, reader, SPARE, subjects)
+async def create_news(n: "Core", reader: str, subjects: list[str] | None = None, last: bool = True) -> dict:
+    found = await _sources(n, reader, SPARE, subjects, last)
+    asks = bool(subjects or interest.asked(interest.of(n.db, reader)))
     interests = interest.of(n.db, reader)
     known = [i.name for i in interests][:40]
     profile, news = await n.memory.read(reader, "/profile.md") or EMPTY_PROFILE, []
@@ -394,13 +403,13 @@ async def create_news(n: "Core", reader: str, subjects: list[str] | None = None)
     pics, quizzes, shots = await asyncio.gather(_covers(n, news), asyncio.gather(*(_quiz(n, i, f) for i, f in news)), asyncio.gather(*(_photos(n, i, f) for i, f in news)))
     _mark_seen(n, reader, [f.url for _, f in news])
     return {"items": [{"story": new_id(), "language": current(), "token": stories.new_token(), "headline": i.headline, "summary": i.summary, "label": i.label, "topic": i.topic,
-                       "tags": i.tags, "heavy": i.heavy, "article": i.article, "section_headings": i.section_headings,
+                       "tags": i.tags, "why": f.subject, "general": asks and not f.subject, "published": f.published, "heavy": i.heavy, "article": i.article, "section_headings": i.section_headings,
                        "quiz": q, "outlet": f.outlet, "url": f.url, "image": n.save_image(p.jpg), "photos": ph,
                        "facts": [x.model_dump() for s in (f, *f.more) for x in s.excerpts],
                        "also": [{"outlet": s.outlet, "url": s.url} for s in f.more]} for (i, f), p, q, ph in zip(news, pics, quizzes, shots)]}
 
 
-async def make(n: "Core", reader: dict, day: str, subjects: list[str] | None = None) -> None:
+async def make(n: "Core", reader: dict, day: str, subjects: list[str] | None = None, last: bool = True) -> None:
     """Safe to repeat: what was already created or sent is not redone. `subjects` is for an extra edition, asked for in the conversation."""
     id_ = reader["id"]
     await n.memory.ensure(id_)
@@ -409,7 +418,7 @@ async def make(n: "Core", reader: dict, day: str, subjects: list[str] | None = N
     if row["status"] != "making":  # type: ignore[index]
         return
     if not row["data"]:  # type: ignore[index]
-        data = await create_news(n, id_, subjects)
+        data = await create_news(n, id_, subjects, last)
         with n.db.transaction():
             n.db.run("UPDATE editions SET data=? WHERE id=?", json.dumps(data, ensure_ascii=False), row["id"])  # type: ignore[index]
             stories.save(n.db, id_, row["id"], max(day[:10], n.today()), data["items"])  # type: ignore[index]  # the readers see the real date
@@ -421,7 +430,9 @@ async def make_more(n: "Core", reader: dict, day: str, subjects: list[str]) -> N
     try:
         await make(n, reader, day, subjects)
     except NoStory:  # searching again in a minute finds the same
-        await n.tell(reader, tr(*NO_MORE))
+        n.db.run("UPDATE editions SET status='empty' WHERE reader=? AND day=? AND status='making'", reader["id"], day)
+        about = tr(" and ", " e ").join(subjects[:3])
+        await n.tell(reader, tr(*NO_MORE).format(tr(f" about {about}", f" sobre {about}") if about else ""))
 
 
 def _played(n: "Core", reader: str, day: str) -> bool:
@@ -496,11 +507,14 @@ async def send_news(n: "Core", reader: dict, id_: str) -> None:
     pending = [x for x in items if x["story"] not in sent]
     window_open, extra = n.db.window_open(reader["id"]), "#" in row["day"]
     title = tr(*(MORE_TEXT if extra else NEWS_TEXT))
+    title += reasons(items, extra, date.fromisoformat(n.today()))
     if window_open:
         await _send_news_cards(n, phone, pending, id_, title)
     elif pending:
         if row["status"] == "held":
             return
+        if len(pending) == len(items) and await _tease(n, reader, items):
+            return _hold_news(n, reader["id"], id_)
         try:
             if n.cfg.template_news_url:
                 for x in pending:
@@ -537,6 +551,41 @@ def _hold_news(n: "Core", reader: str, edition: str) -> None:
         n.db.run("UPDATE editions SET status='held' WHERE id=?", edition)
 
 
+def reasons(items: list[dict], extra: bool, today: date) -> str:
+    """Why each story is there, and its day when it is not of this week. It goes above the cards: inside them it would take the place of the news."""
+    lines, whys = [], []
+    for x in items:
+        why = tr(f"you asked for {x['why']}" if extra else f"you follow {x['why']}", f"você pediu {x['why']}" if extra else f"você acompanha {x['why']}") if x.get("why") else \
+            tr("top story of the day", "destaque do dia") if x.get("general") else ""
+        day = date.fromisoformat(x["published"]) if x.get("published") else today
+        old = day.strftime(tr("%m/%d", "%d/%m")) if today - day > timedelta(days=7) else ""
+        whys.append(why if not old else "")
+        if why or old:
+            lines.append(f"{x['label']}: {', '.join(p for p in (why, old) if p)}")
+    if whys and whys[0] and len(set(whys)) == 1:  # the same for all of them: said once
+        lines = [tr(f"Because {whys[0]}.", f"Porque {whys[0]}.") if items[0].get("why") else tr("Top stories of the day.", "Destaques do dia.")]
+    return "\n\n" + "\n".join(lines) if lines else ""
+
+
+async def _tease(n: "Core", reader: dict, items: list[dict]) -> bool:
+    """Outside the 24h window only an approved template goes out, and it has no pictures. So it tells the headlines and has a button: the tap is a message
+    from them, which opens the window for the cards. False when Meta did not approve it yet."""
+    first, *others = [" ".join(x["headline"].split()) for x in items]
+    name = n.cfg.template_teaser and (n.cfg.template_teaser if others else f"{n.cfg.template_teaser}_one")
+    if not name or not await n.whatsapp.approved(name):
+        return False
+    rest = tr(" and ", " e ").join(others)
+    try:
+        await n.whatsapp.template_text(reader["phone"], name, [first, rest] if others else [first], "news:show")
+    except httpx.HTTPStatusError as ex:
+        if not 400 <= ex.response.status_code < 500 or ex.response.status_code == 429:
+            raise
+        log.warning("teaser refused (%s), using the other template", ex.response.status_code)
+        return False
+    n.db.say(reader["id"], "nino", (tr(*TEASER) if others else tr(*TEASER_ONE)).replace("{{1}}", first).replace("{{2}}", rest))
+    return True
+
+
 def _card_text(x: dict) -> str:
     """Fits the card of a carousel. One letter too many used to send the stories apart, as loose messages. The page has the whole sentence."""
     head = f"*{x['headline']}*\n"
@@ -557,6 +606,8 @@ async def _send_news_cards(n: "Core", phone: str, items: list[dict], edition: st
             stories.mark_sent(n.db, edition)
             return
     for x, card in zip(items, cards):
+        if len(cards) == 1 and (why := title.partition("\n\n")[2]):
+            card["text"] += f"\n\n{why}"
         try:
             await n.whatsapp.link(phone, card["text"], card["button"], card["url"], card["image"])
         except httpx.HTTPStatusError as ex:

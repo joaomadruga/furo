@@ -24,8 +24,8 @@ from ..agents.writer import Writer
 from ..agents import prompts
 from ..agents.photo_editor import PhotoEditor
 from ..agents.podcaster import Podcaster
-from ..agents.reporter import Reporter
-from .. import bubbles, costs, interest, language, leads, links, stories
+from ..agents.reporter import Reporter, SearchDown
+from .. import bubbles, costs, interest, language, leads, links, stories, trace
 from ..community import Community
 from ..config import Config
 from ..db import Database, now, iso, new_id
@@ -42,7 +42,10 @@ from . import edition, fact_check, group, onboarding, podcast
 
 log = logging.getLogger(__name__)
 PAUSE = 1.5  # seconds between two messages: WhatsApp may swap messages sent together
+NEWS_KEPT = timedelta(days=3)  # how late a held edition is still worth delivering
 MORE_A_DAY = 3  # extra editions: each one costs as much as the one of the day
+
+_ASKS_TASTE = re.compile(r"acompanh|tema|assunto|interess|curte|gosta|follow|subject|topic|into|like", re.I)
 
 
 class Core:
@@ -84,7 +87,7 @@ class Core:
         day, local = self.today(), now().astimezone(ZoneInfo(self.cfg.timezone))
         if first and local.hour < self.cfg.edition_hour:
             day = (local.date() - timedelta(days=1)).isoformat()
-        ok = self.db.enqueue("edition", reader, {"day": day}, dedupe=f"edition:{reader}:{day}")
+        ok = self.db.enqueue("edition", reader, {"day": day, **({"first": True} if first else {})}, dedupe=f"edition:{reader}:{day}")
         self.wake.set()
         return ok
 
@@ -225,9 +228,11 @@ class Core:
         elif t["kind"] == "archive":
             await self.archivist.archive(reader["id"])
         elif t["kind"] == "edition":
-            await edition.make(self, reader, d["day"])
+            with trace.record(self.db, reader["id"], t["kind"], d["day"]):
+                await edition.make(self, reader, d["day"], last=t["attempts"] >= 3)
         elif t["kind"] == "more_news":
-            await edition.make_more(self, reader, d["day"], d["subjects"])
+            with trace.record(self.db, reader["id"], t["kind"], d["day"]):
+                await edition.make_more(self, reader, d["day"], d["subjects"])
         elif t["kind"] == "game":
             await edition.single_game(self, reader, d["kind"])
         elif t["kind"] == "challenge":
@@ -248,7 +253,7 @@ class Core:
                   "check_claim": ("I could not check that one now. Forward it again in a while.", "Não consegui apurar essa agora. Me encaminhe de novo daqui a pouco."),
                   "game": ("The game did not work out this time. Try again in a while.", "O jogo não saiu desta vez. Tente de novo daqui a pouco."),
                   "podcast": ("The audio did not work out this time. Tap the button again in a while.", "O áudio não saiu desta vez. Toque no botão de novo daqui a pouco."),
-                  "more_news": edition.NO_MORE,
+                  "more_news": ("My search is not working right now. Ask me again in a while.", "Minha busca não está funcionando agora. Me peça de novo daqui a pouco."),
                   "edition": ("No edition today: I found no story that passed the check. Back tomorrow.",
                               "A edição de hoje não saiu: não achei notícia que passasse na checagem. Amanhã eu volto.")}
         reader = self.db.by_id(t["reader"]) if t["reader"] else None
@@ -266,7 +271,7 @@ class Core:
         await self.whatsapp.mark_read(e.id)
         await self.memory.ensure(reader["id"])
         # whatever was held while the window was closed
-        await self.deliver_held(reader)
+        await self.deliver_held(reader, straight=e.button == "news:show")
         seal, e.text = leads.unseal(e.text)
         if seal or e.button == "hi:start" or (e.kind == "text" and not e.forwarded and not self._looks_forwarded(e.text)):
             if lead := leads.find(self.db, reader["phone"], seal):  # they already told the site what they want
@@ -309,13 +314,14 @@ class Core:
     async def converse(self, reader: dict) -> None:
         agent = self._agents.get(language.current()) or self._agents.setdefault(language.current(), create_nino(self.llm.chat("agent"), self.memory.store))
         interests = await interest.refresh(self.db, self.memory, reader["id"])
-        wide = interest.broad(interests) if interest.unasked(self.db, reader["id"]) else []
+        ask = interest.unasked(self.db, reader["id"])
+        wide, blank = interest.broad(interests) if ask else [], ask and interest.unknown(interests)
         with costs.step("agent", "Conversation"):
             r, opened = await converse(agent, Context(reader["id"], self), self.db.conversation(reader["id"]))
         if any(p.startswith("/stories/") for p in opened):  # they talked about a story: that is interest too
             stories.mark_asked(self.db, reader["id"], [s["id"] for s in stories.activity(self.db, reader["id"]) if interest.path(s) in opened])
         text, urls = links.extract(r or tr("I got lost. Can you say it another way?", "Me perdi aqui. Pode dizer de outro jeito?"))
-        if "?" in text and any(w.casefold() in text.casefold() for w in wide):  # it asked about a broad subject: once is enough
+        if "?" in text and (any(w.casefold() in text.casefold() for w in wide) or blank and _ASKS_TASTE.search(text)):  # once is enough
             interest.mark_asked(self.db, reader["id"])
         *before, text = bubbles.split(text) or [""]
         titles = {s["data"]["url"]: s["data"]["headline"] for s in stories.activity(self.db, reader["id"])} if len(urls) > 1 else {}
@@ -364,6 +370,10 @@ class Core:
             return await self.tell(reader, tr("Making the game. It takes a minute.", "Fazendo o jogo. Leva um minuto."))
         elif p[0] == "check" and len(p) == 3:
             return await fact_check.button(self, reader, p[1], p[2])
+        elif p == ["news", "show"]:  # the held edition already went out with this tap
+            if not self.db.one("SELECT 1 FROM stories WHERE reader=? AND sent>?", reader["id"], iso(now() - timedelta(minutes=5))):
+                await self.tell(reader, tr("You already got those. Want other news? Just ask.", "Essas você já recebeu. Quer outras? É só pedir."))
+            return
         elif p[0] == "open":  # template button: the window opened and held items already went out
             return
         await self.tell(reader, tr("That button has expired. Tell me in a message what you want.", "Esse botão já passou da validade. Me diga por texto o que você quer."))
@@ -372,14 +382,23 @@ class Core:
     def hold(self, reader: str, kind: str, data: dict) -> None:
         self.db.run("INSERT INTO held(reader,kind,data,at) VALUES(?,?,?,?)", reader, kind, json.dumps(data), iso(now()))
 
-    async def deliver_held(self, reader: dict) -> None:
-        for g in self.db.all("SELECT * FROM held WHERE reader=? ORDER BY id", reader["id"]):
-            stale = g["at"] < iso(now() - timedelta(hours=30))
+    async def deliver_held(self, reader: dict, straight: bool = False) -> None:
+        """`straight`: they tapped "Quero ver", so the news go without a game before."""
+        held = self.db.all("SELECT * FROM held WHERE reader=? ORDER BY id", reader["id"])
+        latest = max((g["id"] for g in held if g["kind"] == "news"), default=0)
+        for g in held:
+            stale = g["at"] < iso(now() - (NEWS_KEPT if g["kind"] == "news" else timedelta(hours=30)))
             if g["kind"] == "followup":
                 await fact_check.report(self, reader, json.loads(g["data"])["id"])
-            elif not stale:  # yesterday's news and games no longer count
-                await (edition.present if g["kind"] == "news" else edition.send_game)(self, reader, json.loads(g["data"])["id"])
+            elif not stale and (g["kind"] != "news" or g["id"] == latest):  # only the latest edition, and old games no longer count
+                deliver = edition.send_game if g["kind"] != "news" else edition.send_news if straight else edition.present
+                await deliver(self, reader, json.loads(g["data"])["id"])
             self.db.run("DELETE FROM held WHERE id=?", g["id"])
+
+
+def retry_in(t: dict) -> int:
+    """Seconds before searching again. Nobody is looking at the clock for the edition of the morning."""
+    return 600 if t["kind"] == "edition" and not t["data"].get("first") else 60
 
 
 async def keep_sprite_awake(minutes: int = 15) -> None:
@@ -400,7 +419,7 @@ async def work(n: Core, concurrency: int = 4) -> None:
             n.db.finish(t["id"])
         except Exception as ex:
             log.exception("task %s (%s) failed", t["id"], t["kind"])
-            if n.db.fail(t, f"{type(ex).__name__}: {ex}"):
+            if n.db.fail(t, f"{type(ex).__name__}: {ex}", wait=retry_in(t) if isinstance(ex, SearchDown) else None):
                 await n.report_failure(t)
         finally:
             slots.release()

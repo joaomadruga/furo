@@ -55,6 +55,8 @@ CREATE INDEX IF NOT EXISTS visits_story ON visits(story);
 CREATE TABLE IF NOT EXISTS preferences(
   reader TEXT NOT NULL, topic TEXT NOT NULL, name TEXT NOT NULL, level TEXT NOT NULL CHECK(level IN ('more','keep','less','avoid')),
   at TEXT NOT NULL, PRIMARY KEY(reader, topic));
+CREATE TABLE IF NOT EXISTS tastes(reader TEXT PRIMARY KEY, description TEXT NOT NULL, tags TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS traces(id INTEGER PRIMARY KEY, at TEXT NOT NULL, reader TEXT NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS groups(
   id TEXT PRIMARY KEY, task INTEGER UNIQUE NOT NULL, topic TEXT NOT NULL, question TEXT NOT NULL, opening TEXT NOT NULL, invite TEXT NOT NULL,
   language TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('inviting','open','closed')), closes TEXT, created TEXT NOT NULL);
@@ -185,11 +187,11 @@ class Database:
     def finish(self, id_: int) -> None:
         self.run("UPDATE tasks SET status='done', error=NULL WHERE id=?", id_)
 
-    def fail(self, task: dict, error: str, limit: int = 3) -> bool:
-        """Returns True when it gave up for good."""
+    def fail(self, task: dict, error: str, limit: int = 3, wait: int | None = None) -> bool:
+        """Returns True when it gave up for good. `wait`: seconds until the next attempt."""
         final = task["attempts"] >= limit
         self.run("UPDATE tasks SET status=?, error=?, run_after=? WHERE id=?", "failed" if final else "pending", error[:500],
-                   iso(now() + timedelta(seconds=20 * task["attempts"] ** 2)), task["id"])
+                   iso(now() + timedelta(seconds=20 * task["attempts"] ** 2 if wait is None else wait)), task["id"])
         return final
 
     def resume(self) -> None:
@@ -200,4 +202,5 @@ class Database:
         self.run("DELETE FROM tasks WHERE status='done' AND run_after<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM events WHERE at<?", iso(now() - timedelta(days=7)))
         self.run("DELETE FROM messages WHERE at<?", iso(now() - timedelta(days=60)))
+        self.run("DELETE FROM traces WHERE at<?", iso(now() - timedelta(days=30)))
         self.run("DELETE FROM group_messages WHERE at<?", iso(now() - timedelta(days=7)))

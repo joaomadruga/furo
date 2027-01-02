@@ -90,6 +90,8 @@ def _link(title: str, url: str) -> dict:
 class WhatsApp:
     def __init__(self, cfg: Config, http: httpx.AsyncClient):
         self.cfg, self.http = cfg, http
+        self._approved: set[tuple[str, str]] = set()
+        self._asked_at = 0.0
         self._turn: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._last: dict[str, tuple[str, float]] = {}  # phone: its last message and when it was handed over
 
@@ -216,6 +218,21 @@ class WhatsApp:
             {"type": "body", "parameters": [{"type": "text", "text": text} for text in body]},
             {"type": "button", "sub_type": "url", "index": "0", "parameters": [{"type": "text", "text": url_suffix}]},
         ])
+
+    async def approved(self, name: str) -> bool:
+        """Whether Meta approved it in the reader's language. Asked at most once an hour, so a new one starts to be used on its own."""
+        code = language.LOCALES[language.current()]
+        if time.monotonic() - self._asked_at > 3600 or not self._asked_at:
+            if not self.cfg.kapso_waba_id:
+                return False
+            try:
+                r = await self.http.get(f"{self._root}/{self.cfg.kapso_waba_id}/message_templates", headers={"X-API-Key": self.cfg.kapso_api_key}, params={"limit": 100}, timeout=15)
+                r.raise_for_status()
+                self._approved = {(t["name"], t["language"]) for t in r.json().get("data", []) if t.get("status") == "APPROVED"}
+                self._asked_at = time.monotonic()
+            except (httpx.HTTPError, ValueError, KeyError) as ex:
+                log.warning("templates not listed: %s", type(ex).__name__)
+        return (name, code) in self._approved
 
     async def _template(self, phone: str, name: str, comps: list[dict]) -> dict:
         return await self._post({**self._to(phone), "type": "template", "template": {

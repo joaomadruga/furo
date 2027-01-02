@@ -4,17 +4,19 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import random
 import re
 import socket
 import time
 import unicodedata
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import httpx
 
-from . import language, photos
+from . import language, photos, trace
 from .config import Config
 
 log = logging.getLogger(__name__)
@@ -40,7 +42,7 @@ KNOWN_OUTLETS = [
 # Where the edition looks first, by the reader's language. the news prints many stories on one page; Morning Brew has a page for each.
 HOUSE = {"pt": "thenewscc.beehiiv.com", "en": "morningbrew.com"}
 HOUSE_NAMES = {"thenewscc.beehiiv.com": "the news", "morningbrew.com": "Morning Brew"}
-ISSUES, ISSUE_AGE = 8, timedelta(days=3)
+ISSUES, ISSUE_AGE = 4, timedelta(days=3)
 _MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 _NOT_NEWS = re.compile(r"apresentado|check-in|programa de|opinião do|quem somos|recado|rodapé|to eat|to watch|to click|around|retrospectiva|extra", re.I)
 _NOT_A_STORY = re.compile(r"^(foto|aspas) do dia|games$|^sunday.s", re.I)
@@ -59,6 +61,48 @@ class Hit:
 class Page:
     text: str
     photo: str = ""  # the picture the outlet itself chose to represent the story when it is shared
+
+
+_MONTHS_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+_UNITS = {"min": 0, "hour": 0, "hora": 0, "day": 1, "dia": 1, "week": 7, "semana": 7, "month": 30, "mês": 30, "mes": 30, "year": 365, "ano": 365}
+
+
+def when(text: str, today: date) -> date | None:
+    """The day in a date written by a page or by the search: "2026-12-27", "Dec 27, 2026", "27 de dezembro de 2026", "6 days ago", "há 6 dias"."""
+    t = text.strip().casefold()
+    try:
+        if m := re.match(r"(\d{4})-(\d{1,2})-(\d{1,2})", t):
+            return date(int(m[1]), int(m[2]), int(m[3]))
+        if m := re.fullmatch(r"(\d{4})-(\d{1,2})", t):  # only the month: counted from its last day
+            return min(today, (date(int(m[1]), int(m[2]), 1) + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+        if (m := re.search(r"(\d{1,2})º? de (\w+) de (\d{4})", t)) and m[2] in _MONTHS:
+            return date(int(m[3]), _MONTHS.index(m[2]) + 1, int(m[1]))
+        if (m := re.search(r"([a-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})", t)) and m[1] in _MONTHS_EN:
+            return date(int(m[3]), _MONTHS_EN.index(m[1]) + 1, int(m[2]))
+        if (m := re.search(r"\b(\d{1,2}) ([a-z]{3})[a-z]*\.? (\d{4})", t)) and m[2] in _MONTHS_EN:
+            return date(int(m[3]), _MONTHS_EN.index(m[2]) + 1, int(m[1]))
+        if m := re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})", t):  # Brazilian order. The American one is refused when it cannot be a date, never guessed
+            return date(int(m[3]), int(m[2]), int(m[1]))
+    except ValueError:
+        return None
+    if t in ("yesterday", "ontem", "today", "hoje"):
+        return today - timedelta(days=t in ("yesterday", "ontem"))
+    if (m := re.search(r"(\d+|an?|uma?) (min|hour|hora|day|dia|week|semana|month|mês|mes|year|ano)", t)) and ("ago" in t or "há" in t or "atrás" in t):
+        return today - timedelta(days=_UNITS[m[2]] * (int(m[1]) if m[1].isdigit() else 1))
+    return None
+
+
+def day_in_address(url: str) -> date | None:
+    """Most newspapers write it there: /2026/12/27/. It does not change when the page is updated."""
+    m = re.search(r"/(20\d{2})[/-](\d{1,2})[/-](\d{1,2})(?!\d)", urlparse(url).path)
+    try:
+        return date(int(m[1]), int(m[2]), int(m[3])) if m else None
+    except ValueError:
+        return None
+
+
+def _what(ex: Exception) -> str:
+    return f"HTTP {ex.response.status_code}" if isinstance(ex, httpx.HTTPStatusError) else type(ex).__name__
 
 
 def _host(url: str) -> str:
@@ -172,27 +216,57 @@ def _picture(issue: str, title: str) -> str:
     return ""
 
 
+TRIES, RETRY_AFTER = 4, 4  # attempts, and the seconds before the second one
+SEARCH_GAP = .7  # seconds between two searches
+SEARCH_KEPT = 60 * 60  # seconds
+
+
 class News:
     def __init__(self, cfg: Config, http: httpx.AsyncClient):
         self.cfg, self.http = cfg, http
         self._slots = asyncio.Semaphore(4)
         self._kept: dict[str, tuple[float, dict]] = {}
+        self._found: dict[tuple, tuple[float, list[Hit]]] = {}
+        self._busy: dict[object, asyncio.Lock] = defaultdict(asyncio.Lock)  # two readers after the same thing: the second waits and gets it for free
+        self._pace, self._next = asyncio.Lock(), 0.0
 
     async def _firecrawl(self, route: str, body: dict) -> dict:
         base, headers = self.cfg.service("firecrawl")
-        for attempt in range(4):
-            async with self._slots:
-                r = await self.http.post(f"{base}/v2/{route}", json=body, headers=headers, timeout=60)
-            if r.status_code != 429 or attempt == 3:
+        for attempt in range(TRIES):
+            await self._wait_turn(route)
+            try:
+                async with self._slots:
+                    r = await self.http.post(f"{base}/v2/{route}", json=body, headers=headers, timeout=60)
+            except httpx.TransportError as ex:
+                if attempt:  # a page that hangs twice will hang again
+                    raise
+                log.info("%s: %s, trying again", route, type(ex).__name__)
+                trace.add("retries")
+                await asyncio.sleep(RETRY_AFTER)
+                continue
+            if r.status_code != 429 and r.status_code < 500 or attempt == TRIES - 1:
                 break
-            await asyncio.sleep(4 * (attempt + 1))  # the plan limits how many pages are read at once and per minute
+            log.info("%s: HTTP %s, trying again", route, r.status_code)
+            trace.add("retries")
+            asked = r.headers.get("retry-after", "")
+            # the plan limits how much is done at once and per minute. The random part keeps the readers of one morning from coming back together
+            await asyncio.sleep(min(30, float(asked)) if asked.isdigit() else RETRY_AFTER * (attempt + 1) * random.uniform(1, 1.5))
         if r.status_code == 402:
             log.error("Firecrawl is out of credits: no news until the plan is renewed or upgraded")
         r.raise_for_status()
         d = r.json()
         if d.get("success") is False:
             raise RuntimeError(d.get("error") or "Firecrawl failed")
+        trace.add("credits", d.get("creditsUsed") or (2 if route == "search" else 1))
         return d.get("data") or {}
+
+    async def _wait_turn(self, route: str) -> None:
+        """Spaces out the searches of a whole morning."""
+        if route != "search":
+            return
+        async with self._pace:
+            await asyncio.sleep(max(0.0, self._next - time.monotonic()))
+            self._next = time.monotonic() + SEARCH_GAP
 
     async def search(self, query: str, *, period: str | None = "d", limit: int = 8, sources=("news",),
                      domains: list[str] | None = None) -> list[Hit]:
@@ -201,10 +275,25 @@ class News:
             body["tbs"] = f"qdr:{period}"
         if domains:
             body["includeDomains"] = domains
+        key = (" ".join(query.casefold().split()), period, limit, tuple(sources), tuple(domains or ()), body["location"])
+        async with self._busy[key]:
+            at, known_hits = self._found.get(key, (0.0, []))
+            if known_hits and time.monotonic() - at < SEARCH_KEPT:
+                trace.add("searches reused")
+                return list(known_hits)
+            hits = await self._search(body, sources)
+            if hits:
+                self._found = {k: v for k, v in list(self._found.items())[-100:] if k != key} | {key: (time.monotonic(), hits)}
+            return list(hits)
+
+    async def _search(self, body: dict, sources) -> list[Hit]:
+        trace.add("searches")
         try:
             d = await self._firecrawl("search", body)
         except (httpx.HTTPError, RuntimeError) as ex:
-            log.warning("search failed (%s): %s", type(ex).__name__, query[:80])
+            log.warning("search failed (%s): %s", _what(ex), body["query"][:80])
+            trace.add("searches failed")
+            trace.note("errors", f"search, {_what(ex)}: {body['query']}")
             return []
         out = [Hit(i["url"], i.get("title") or "", i.get("snippet") or i.get("description") or "", i.get("date") or "")
                for f in sources for i in (d.get(f) or []) if i.get("url", "").startswith("http")]
@@ -212,16 +301,18 @@ class News:
 
     async def _keep(self, url: str, minutes: int) -> dict:
         """A page, scraped once for all readers."""
-        at, d = self._kept.get(url, (0.0, {}))
-        if d and time.monotonic() - at < minutes * 60:
+        async with self._busy[url]:
+            at, d = self._kept.get(url, (0.0, {}))
+            if d and time.monotonic() - at < minutes * 60:
+                return d
+            try:
+                d = await self._firecrawl("scrape", {"url": url, "formats": ["markdown", "links"], "onlyMainContent": True})
+            except (httpx.HTTPError, RuntimeError) as ex:
+                log.warning("reading failed (%s): %s", _what(ex), url[:120])
+                trace.note("errors", f"page, {_what(ex)}: {url}")
+                return {}
+            self._kept = {u: v for u, v in list(self._kept.items())[-80:] if u != url} | {url: (time.monotonic(), d)}
             return d
-        try:
-            d = await self._firecrawl("scrape", {"url": url, "formats": ["markdown", "links"], "onlyMainContent": True})
-        except (httpx.HTTPError, RuntimeError) as ex:
-            log.warning("reading failed (%s): %s", type(ex).__name__, url[:120])
-            return {}
-        self._kept = {u: v for u, v in list(self._kept.items())[-80:] if u != url} | {url: (time.monotonic(), d)}
-        return d
 
     async def front_page(self, queries: list[str], today: date) -> list[Hit]:
         """What the house published lately: the news for readers in Portuguese, Morning Brew in English."""
@@ -247,7 +338,7 @@ class News:
             if story:
                 return next((Page(t, _picture(markdown, h.title)) for h, t in split_issue(issue, markdown) if h.url == url), None)
             return Page(_plain(markdown)[:24_000]) if markdown else None
-        d = await self._keep(url, 30)
+        d = await self._keep(url, 6 * 60)
         text = (d.get("markdown") or "")[:24_000]
         return Page(text, _share_picture(d.get("metadata") or {}, url)) if text else None
 
@@ -286,7 +377,7 @@ class News:
         if story and _host(url) == HOUSE["pt"]:
             markdown = (await self._keep(issue, 6 * 60)).get("markdown") or ""
             return next((t for h, t in split_issue(issue, markdown, plain=False) if h.url == url), "")
-        return (await self._keep(url, 30)).get("markdown") or ""
+        return (await self._keep(url, 6 * 60)).get("markdown") or ""
 
     async def cited(self, url: str) -> list[Hit]:
         """The reports a story of the house was built on: known outlets linked from its text."""
@@ -301,7 +392,7 @@ class News:
     async def photos(self, url: str) -> list[photos.Photo]:
         if urldefrag(url)[1] and _host(url) == HOUSE["pt"]:
             return await photos.fetch(self.http, photos.find(await self._marked(url)))
-        d = await self._keep(url, 30)
+        d = await self._keep(url, 6 * 60)
         cover = (d.get("metadata") or {}).get("ogImage") or ""
         return await photos.fetch(self.http, photos.find(d.get("markdown") or "", cover if isinstance(cover, str) else ""))
 

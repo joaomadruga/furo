@@ -47,7 +47,7 @@ async def test_whole_welcome_in_english(n, drain):
     assert "Pick a topic" in n.whatsapp.sent[2][1]
     assert "news about science" in n.whatsapp.sent[3][1][0]
     assert "which one is fake" in n.whatsapp.sent[4][1][0]
-    assert n.whatsapp.sent[5][1][0] == "*Your news today.*"
+    assert n.whatsapp.sent[5][1][0] == "*Your news today.*\n\nBecause you follow Science."
     assert n.whatsapp.sent[5][1][1][0]["button"] == "See more"
     assert n.whatsapp.sent[6][1][0] == "Rather listen? Tap one."
 

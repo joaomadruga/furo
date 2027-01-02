@@ -3,32 +3,35 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
+from .. import trace
 from ..language import tr
 from ..llm import LLM
-from ..news import HOUSE_NAMES, KNOWN_OUTLETS, Hit, News, from_house, house, known, outlet, quote_exists
-from ..schemas import NewsSelection, Selection, Source, Reading, SearchPlan
+from ..news import HOUSE_NAMES, KNOWN_OUTLETS, Hit, News, day_in_address, from_house, house, known, outlet, quote_exists, when
+from ..schemas import FitReview, NewsSelection, Selection, Source, Reading, SearchPlan
 from . import prompts
 
 log = logging.getLogger(__name__)
 
 
 MAX_AGE = timedelta(days=7)
+MONTH = timedelta(days=30)  # for a subject with too little in the week
 ENOUGH = 3  # stories in a full edition
 
 
-def _age(happened: str, today: date) -> timedelta | None:
-    for text, form in ((happened.strip()[:10], "%Y-%m-%d"), (happened.strip(), "%B %d, %Y")):
-        try:
-            return today - datetime.strptime(text, form).date()
-        except ValueError:
-            pass
-    try:  # only the month: counted from its last day
-        month = datetime.strptime(happened.strip(), "%Y-%m").date()
-        return max(timedelta(0), today - ((month + timedelta(days=32)).replace(day=1) - timedelta(days=1)))
-    except ValueError:
-        return None
+class SearchDown(Exception):
+    """The searches failed, so finding nothing means nothing. Worth trying again later."""
+
+
+def _age(text: str, today: date) -> timedelta | None:
+    return today - d if (d := when(text, today)) else None
+
+
+def _published(f: Source, hit: Hit, today: date) -> date | None:
+    """The address first: it does not change. The search comes last, because it calls an old page new when the page is updated."""
+    found = (day_in_address(f.url), when(f.date, today), when(hit.date, today))
+    return next((d for d in found if d and d <= today), None)
 
 
 def _asked(subjects: list[str]) -> str:
@@ -44,6 +47,11 @@ def _in_turns(chosen: list[tuple[Source, int]]) -> list[Source]:
             order.append((turn.get(k, 0), f))
             turn[k] = turn.get(k, 0) + 1
     return [f for _, f in sorted(order, key=lambda x: x[0])]
+
+
+def _drop(why: str, title: str) -> None:
+    log.info("dropped, %s: %s", why, title)
+    trace.note("dropped", f"{why}: {title}")
 
 
 class Reporter:
@@ -85,10 +93,11 @@ class Reporter:
         return list(unique.values())
 
     async def of_the_day(self, profile: str, seen: set[str], n: int = 4, today: date | None = None, asked: list[str] = [], explore: bool = False,
-                         sent: list[str] = [], spare: int = 0, strict: bool = False) -> list[Source]:
+                         sent: list[str] = [], spare: int = 0, strict: bool = False, last: bool = True) -> list[Source]:
         """The stories of the edition. Search engines call an old page new when it changes, so code checks when the event happened.
         `asked` are the subjects the reader wants: they come before whatever the house has on its front page.
-        `sent` are the headlines they already received. `spare` asks for a few more stories, for when the Checker refuses some. `strict` brings only what was asked for."""
+        `sent` are the headlines they already received. `spare` asks for a few more stories, for when the Checker refuses some. `strict` brings only what was asked for.
+        Raises SearchDown when the searches failed and nothing was found, unless this is the `last` attempt of an ordinary edition."""
         today = today or date.today()
         subject = f"Today is {today}. Today's most interesting news for this reader. If the profile is empty, cover technology and science.\n{_asked(asked)}<profile>\n{profile}\n</profile>"
         queries = await self.plan(subject)
@@ -105,30 +114,64 @@ class Reporter:
                     sources += [f for f, _ in await self._choose(group, profile, today, n - len(sources), from_today, sources, sent=sent)]
             return sources[:n]
 
-        hits, from_today = await self._search_news(queries, seen, wide=False)
-        chosen = await self._choose([*front[:30], *(a for a in hits if known(a.url))], profile, today, n + 2, from_today, asked=asked, sent=sent)
-        if sum(k >= 0 for _, k in chosen) < ENOUGH:  # smaller outlets on what they want before known ones on anything else
-            chosen += await self._choose([a for a in hits if not known(a.url)], profile, today, n, from_today, [f for f, _ in chosen], asked, sent)
-        if len(chosen) < 2 and not strict:  # nothing on those subjects today: better the top stories than no edition
-            chosen += await self._choose(front, f"Today there is little about what this reader follows. Choose the top stories of the day for anyone.\n{profile}", today, n, chosen=[f for f, _ in chosen], sent=sent)
-        on, off = _in_turns(chosen), [f for f, k in chosen if k < 0]
-        log.info("%d stories on what the reader asked for (%s), %d on something else", len(on), ", ".join(asked), len(off))
-        if strict:
-            return on[: n + spare]
-        if explore and len(on) >= 2:
-            on[2:2] = off[:1]  # the new subject takes the third place
-        return (on + [f for f in off if f not in on][: max(0, ENOUGH - len(on))])[: n + spare]
+        return await self._about_them(queries, front, profile, today, n, asked, seen, sent, spare, strict, last)
 
-    async def _search_news(self, queries: list[str], taken: set[str], wide: bool = True) -> tuple[list[Hit], set[str]]:
-        """Each search costs Firecrawl credits. When it runs for most editions (wide=False), the week is searched only in known outlets."""
-        day, week = await asyncio.gather(*(self._merge(*(self.web.search(q, period=p, domains=d) for q in queries)) for p, d in (("d", None), ("w", None if wide else KNOWN_OUTLETS))))
-        if wide:
-            week += await self._merge(*(self.web.search(q, period="w", domains=KNOWN_OUTLETS) for q in queries[:2]))
+    async def _about_them(self, queries: list[str], front: list[Hit], profile: str, today: date, n: int, asked: list[str], seen: set[str], sent: list[str],
+                          spare: int, strict: bool, last: bool) -> list[Source]:
+        """For who said what they want: the week, then the month, and a story of general interest only when neither has anything."""
+        t = trace.start()
+        before = t.get("searches failed", 0)
+        week = await self._search(queries, "w", seen)
+        pool = list({a.url: a for a in [*front[:30], *week]}.values())
+        on = await self._choose(pool, profile, today, n - 1, asked=asked, sent=sent, only=True)
+        on = await self._fitting(on, asked, profile, sent)
+        if len(on) < ENOUGH:
+            taken = seen | {a.url for a in pool}
+            older = await self._search(queries, "m", taken)
+            more = await self._choose(older, profile, today, ENOUGH - len(on), chosen=[f for f, _ in on], asked=asked, sent=sent, only=True, oldest=MONTH)
+            on += await self._fitting(more, asked, profile, [*sent, *(f.title for f, _ in on)])
+        failed = t.get("searches failed", 0) - before
+        trace.add("on their subjects", len(on))
+        log.info("%d stories on what the reader asked for (%s), %d searches failed", len(on), ", ".join(asked), failed)
+        if on:
+            return _in_turns([(f.model_copy(update={"subject": asked[k]}), k) for f, k in on])[: n + spare]
+        if failed and (strict or not last):
+            raise SearchDown(f"{failed} searches failed and nothing was found on {', '.join(asked)[:120]}")
+        if strict:
+            return []
+        general = await self._choose(pool, f"Today there is nothing about what this reader follows. Choose the top stories of the day for anyone.\n{profile}", today, n, sent=sent)
+        trace.add("general", len(general))
+        return [f for f, _ in general][:ENOUGH]
+
+    async def _search(self, queries: list[str], period: str, taken: set[str]) -> list[Hit]:
+        found = await self._merge(*(self.web.search(q, period=period, limit=10) for q in queries))
+        return [a for a in found if a.url not in taken and not from_house(a.url)]
+
+    async def _fitting(self, chosen: list[tuple[Source, int]], asked: list[str], profile: str, sent: list[str]) -> list[tuple[Source, int]]:
+        """A second look, now with the facts of the page and not only its title: is it really about what this person follows?"""
+        if not chosen:
+            return []
+        listing = "\n\n".join(f"[{i}] subject: {asked[k]}\n{f.title}\n" + "\n".join(f"- {t.fact}" for t in f.excerpts[:6]) for i, (f, k) in enumerate(chosen))
+        before = "<sent>\n" + "\n".join(f"- {x}" for x in sent) + "\n</sent>\n" if sent else ""
+        r = await self.llm.structured("checker", prompts.FIT, f"<profile>\n{profile}\n</profile>\n{before}<sources>\n{listing}\n</sources>", FitReview, 1500)
+        verdict = {x.index: x for x in r.stories}
+        out = []
+        for i, (f, k) in enumerate(chosen):
+            v = verdict.get(i)
+            if v and v.fits and not v.repeats:
+                out.append((f, k))
+            else:
+                _drop("repeats" if v and v.repeats else f"not about {asked[k]}: {v.reason if v else 'no answer'}", f.title)
+        return out
+
+    async def _search_news(self, queries: list[str], taken: set[str]) -> tuple[list[Hit], set[str]]:
+        """For who never said what they want. Each search costs Firecrawl credits."""
+        day, week = await asyncio.gather(*(self._merge(*(self.web.search(q, period=p, domains=d) for q in queries[:2])) for p, d in (("d", None), ("w", KNOWN_OUTLETS))))
         return list({a.url: a for a in [*day, *week] if a.url not in taken and not from_house(a.url)}.values()), {a.url for a in day}
 
     async def _choose(self, hits: list[Hit], profile: str, today: date, n: int, from_today: set[str] = frozenset(),  # type: ignore[assignment]
-                      chosen: list[Source] = [], asked: list[str] = [], sent: list[str] = []) -> list[tuple[Source, int]]:
-        """Each story comes with the number of the asked subject it is about, or -1."""
+                      chosen: list[Source] = [], asked: list[str] = [], sent: list[str] = [], only: bool = False, oldest: timedelta = MAX_AGE) -> list[tuple[Source, int]]:
+        """Each story comes with the number of the asked subject it is about, or -1. `only` reads nothing but those: each page read costs a credit."""
         hits = hits[:80]
         if not hits:
             return []
@@ -136,24 +179,24 @@ class Reporter:
         already = "Already in the edition, so do not pick the same event again: " + "; ".join(f.title for f in chosen) + "\n" if chosen else ""
         before = "<sent>\n" + "\n".join(f"- {x}" for x in sent) + "\n</sent>\n" if sent else ""
         tie = f"For two reports of the same event, prefer {HOUSE_NAMES[house()]}.\n" if asked else ""
-        e = await self.llm.structured("agent", prompts.SELECT, f"Today is {today}. Pick up to {n + 4}. Leave out anything that is not from the last 7 days, photo of the day pages and lists.\n{already}{tie}"
+        e = await self.llm.structured("agent", prompts.SELECT, f"Today is {today}. Pick up to {n + 3}. Leave out anything that is not from the last {oldest.days} days, photo of the day pages and lists.\n{already}{tie}"
                                       f"{_asked(asked)}{before}<profile>\n{profile}\n</profile>\n<sources>\n{listing}\n</sources>", NewsSelection, 600)
         if again := [hits[p.index].title for p in e.picks if p.repeats and 0 <= p.index < len(hits)]:
             log.info("already sent to this reader: %s", "; ".join(again))
-        e.picks = [p for p in e.picks if not p.repeats]
+            trace.note("dropped", f"already sent: {'; '.join(again)}")
+        e.picks = [p for p in e.picks if not p.repeats and (not only or 0 <= p.asked < len(asked))]
         picks = {p.index: p.asked if 0 <= p.asked < len(asked) else -1 for p in reversed(e.picks) if 0 <= p.index < len(hits)}
-        idx = [i for i in dict.fromkeys(p.index for p in e.picks) if i in picks][: n + 4]
-        about = {hits[i].url: picks[i] for i in idx}
+        idx = [i for i in dict.fromkeys(p.index for p in e.picks) if i in picks][: n + 3]
+        about, by_url = {hits[i].url: picks[i] for i in idx}, {hits[i].url: hits[i] for i in idx}
         out = []
         for f in await self._read_many([hits[i] for i in idx], f"the main news event of the page. Today is {today}. The story will be told at length, so collect 10 to 16 facts when the page has them: "
                                        "numbers, names, places, causes, what came before, reactions, exceptions and what comes next"):
-            age = _age(f.happened, today)
-            if age is None and from_house(f.url):
-                age = _age(f.date, today)
-            if age is None and f.url not in from_today or age is not None and age > MAX_AGE:
-                log.info("dropped, not recent (%s): %s", f.happened or "no date", f.title)
+            happened, published = when(f.happened, today), _published(f, by_url[f.url], today)
+            day = happened if happened and (happened <= today or not published) else published  # an event still to come is as new as the page that announces it
+            if day is None and f.url not in from_today or day is not None and today - day > oldest:
+                _drop(f"not recent ({day or 'no date'})", f.title)
             else:
-                out.append((f, about[f.url]))
+                out.append((f.model_copy(update={"published": (published or day or today).isoformat()}), about[f.url]))
         return out if asked else out[:n]  # with subjects asked for, the caller puts them in order before cutting
 
     async def deepen(self, story: Source, n: int = 2) -> Source:
@@ -163,7 +206,7 @@ class Reporter:
             if len(hits) < n:
                 found = await self.web.search(story.title, period="w", limit=6)
                 hits += [a for a in found if known(a.url) and not from_house(a.url) and outlet(a.url) != story.outlet]
-            hits = list({outlet(a.url): a for a in reversed(hits)}.values())[::-1][: n + 1]  # one page of each outlet
+            hits = list({outlet(a.url): a for a in reversed(hits)}.values())[::-1][:n]  # one page of each outlet
             more = await self._read_many(hits, f"this event, and nothing else: {story.title}. Collect 6 to 10 facts that add to these: numbers, names, causes, "
                                                "what came before, reactions and what comes next. The page is not useful when it is about another event.\n"
                                                + "\n".join(f"- {t.fact}" for t in story.excerpts))

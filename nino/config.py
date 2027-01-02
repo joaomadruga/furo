@@ -47,6 +47,7 @@ class Config(BaseSettings):
     template_fake: str = ""
     template_followup: str = ""
     template_news_url: str = ""  # approved with SITE_URL/n/{{1}} as its URL button
+    template_teaser: str = "nino_teaser"  # and nino_teaser_one. Used as soon as Meta approves them; until then, template_news_url
     template_welcome: str = ""  # the first message to who left a number on the site
     daily_invitations: int = 200
 

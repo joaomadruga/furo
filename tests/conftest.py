@@ -23,7 +23,7 @@ class FakeWeb:
         self.photos = {"https://a.com/1": "https://a.com/robo.jpg"}  # the other page has none
 
     async def search(self, query, **k):
-        return [] if self.no_evidence else [Hit("https://a.com/1", "Lumen abre código", ""), Hit("https://b.com/2", "Polvos dão socos", "")]
+        return [] if self.no_evidence else [Hit("https://a.com/1", "Lumen abre código", "", "2 hours ago"), Hit("https://b.com/2", "Polvos dão socos", "", "2 hours ago")]
 
     async def checks(self, query, limit=5):
         return [] if self.no_evidence else [Hit("https://aosfatos.org/3", "WhatsApp vai cobrar de quem não encaminhar", "false")]
@@ -61,7 +61,12 @@ class FakeLLM:
         if kind is S.SearchPlan:
             return S.SearchPlan(queries=["robôs"])
         if kind is S.NewsSelection:
-            return S.NewsSelection(picks=[S.NewsPick(index=0, asked=-1), S.NewsPick(index=1, asked=-1)])
+            k = 0 if "<asked>" in user else -1
+            return S.NewsSelection(picks=[S.NewsPick(index=0, asked=k), S.NewsPick(index=1, asked=k)])
+        if kind is S.FitReview:
+            return S.FitReview(stories=[S.Fit(index=i, reason="", fits=True) for i in range(10)])
+        if kind is S.Taste:
+            return S.Taste(description="Acompanha robôs e espaço.", tags=["robôs", "espaço"])
         if kind is S.Selection:
             return S.Selection(indexes=[0, 1])
         if kind is S.Reading:
@@ -159,6 +164,8 @@ class FakeEars:
 def _no_pause(monkeypatch):
     monkeypatch.setattr("nino.flows.onboarding.PAUSE", 0)
     monkeypatch.setattr("nino.flows.core.PAUSE", 0)
+    monkeypatch.setattr("nino.news.SEARCH_GAP", 0)
+    monkeypatch.setattr("nino.news.RETRY_AFTER", 0)
 
 
 @pytest.fixture(autouse=True)
@@ -169,7 +176,7 @@ def _portuguese(monkeypatch):
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config(_env_file=None, data_dir=tmp_path, public_url="https://nino.test", kapso_webhook_secret="s", tick_secret="t", edition_hour=0)
+    return Config(_env_file=None, data_dir=tmp_path, public_url="https://nino.test", kapso_webhook_secret="s", tick_secret="t", edition_hour=0, template_teaser="")
 
 
 @pytest.fixture
